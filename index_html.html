@@ -1,0 +1,3855 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <title>สมุดบันทึกความดันโลหิต</title>
+
+  <!-- ตั้งค่า PWA รองรับการเพิ่มลงหน้าจอหลักทั้ง iPhone (iOS) และ Android -->
+  <meta name="theme-color" content="#0d9488">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="บันทึกความดัน">
+  <link id="dynamic-manifest" rel="manifest" href="">
+  <link id="dynamic-apple-icon" rel="apple-touch-icon" href="">
+
+  <!-- ฟอนต์ภาษาไทย Prompt อ่านง่าย สบายตา เหมาะสำหรับผู้สูงอายุ -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Prompt:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Prompt', 'sans-serif'],
+          },
+          colors: {
+            mint: {
+              50: '#f0fdfa',
+              100: '#ccfbf1',
+              200: '#99f6e4',
+              500: '#14b8a6',
+              600: '#0d9488',
+              700: '#0f766e',
+            }
+          }
+        }
+      }
+    };
+  </script>
+
+  <!-- Chart.js สำหรับกราฟเส้นแนวโน้มความดันโลหิต -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+
+  <!-- SweetAlert2 สำหรับแจ้งเตือนขนาดใหญ่ชัดเจน -->
+  <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+
+  <style>
+    * {
+      font-family: 'Prompt', sans-serif;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    body {
+      background-color: #f0fdfa;
+      color: #134e4a;
+      overscroll-behavior-y: none;
+    }
+
+    /* ซ่อนปุ่มลูกศรขึ้น-ลง (Spinner) สำหรับช่องกรอกตัวเลขทุกช่องเพื่อให้ผู้สูงอายุพิมพ์ตัวเลขเองได้ทันที */
+    input[type="number"]::-webkit-inner-spin-button,
+    input[type="number"]::-webkit-outer-spin-button {
+      -webkit-appearance: none;
+      margin: 0;
+    }
+    input[type="number"] {
+      -moz-appearance: textfield;
+      appearance: textfield;
+    }
+
+    /* ปรับแต่งขนาด SweetAlert2 ให้ตัวอักษรใหญ่ อ่านง่าย และปุ่มกดสะดวกสำหรับผู้สูงอายุ */
+    .swal2-popup {
+      font-family: 'Prompt', sans-serif !important;
+      border-radius: 1.5rem !important;
+      padding: 1.75rem 1.25rem !important;
+    }
+    .swal2-title {
+      font-size: 1.5rem !important;
+      font-weight: 700 !important;
+      color: #0f766e !important;
+    }
+    .swal2-html-container {
+      font-size: 1.125rem !important;
+      line-height: 1.6 !important;
+      color: #334155 !important;
+    }
+    .swal2-confirm, .swal2-cancel, .swal2-deny {
+      font-size: 1.125rem !important;
+      font-weight: 600 !important;
+      border-radius: 1rem !important;
+      padding: 0.75rem 1.5rem !important;
+      min-height: 50px !important;
+    }
+
+    /* รองรับระยะปลอดภัยด้านล่างสำหรับหน้าจอ iPhone */
+    .safe-bottom {
+      padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
+    }
+
+    /* แอนิเมชันนุ่มนวลสำหรับหน้าต่างและแท็บ */
+    .fade-in {
+      animation: fadeIn 0.22s ease-out;
+    }
+    @keyframes fadeIn {
+      from { opacity: 0; transform: translateY(6px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    /* ซ่อน Scrollbar แนวนอนแต่ยังเลื่อนได้ */
+    .no-scrollbar::-webkit-scrollbar {
+      display: none;
+    }
+    .no-scrollbar {
+      -ms-overflow-style: none;
+      scrollbar-width: none;
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col bg-gradient-to-b from-teal-50 via-emerald-50/40 to-teal-50/80 select-none">
+
+  <!-- ========================================================================
+       แบนเนอร์แจ้งเตือนนัดหมายแพทย์ล่วงหน้าสีเหลือง (แสดงอัตโนมัติเมื่อใกล้ถึงวันนัด)
+       ======================================================================== -->
+  <div id="appointmentBanner" class="hidden sticky top-0 z-40 bg-amber-400 text-amber-950 px-4 py-3 shadow-md border-b-2 border-amber-500 cursor-pointer active:bg-amber-300 transition" onclick="switchTab('appointments')">
+    <div class="max-w-lg mx-auto flex items-center justify-between gap-3">
+      <div class="flex items-center gap-2.5 min-w-0">
+        <span class="flex-shrink-0 w-10 h-10 rounded-full bg-amber-100 text-amber-700 flex items-center justify-center shadow-sm">
+          <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9"/>
+          </svg>
+        </span>
+        <div class="min-w-0">
+          <p id="bannerTitle" class="font-bold text-base leading-tight truncate">แจ้งเตือนนัดแพทย์</p>
+          <p id="bannerSubtitle" class="text-sm font-medium text-amber-900 truncate"></p>
+        </div>
+      </div>
+      <span class="flex-shrink-0 bg-amber-950/10 px-3 py-1.5 rounded-xl text-sm font-bold">ดูใบนัด</span>
+    </div>
+  </div>
+
+  <!-- ========================================================================
+       ส่วนหัวด้านบนสุด (ไม่มีชื่อหน่วยงาน — แตะที่โปรไฟล์เพื่อแก้ไขข้อมูลส่วนตัว)
+       ======================================================================== -->
+  <header class="sticky top-0 z-30 bg-gradient-to-r from-teal-600 to-emerald-600 text-white shadow-lg rounded-b-3xl">
+    <div class="max-w-lg mx-auto px-4 py-3.5 flex items-center justify-between gap-2">
+      <!-- พื้นที่โปรไฟล์ (แตะเพื่อแก้ไขข้อมูลส่วนตัวและสำรองข้อมูล) -->
+      <button type="button" onclick="openProfileModal()" class="flex items-center gap-3 text-left flex-1 min-w-0 rounded-2xl p-1 -m-1 hover:bg-white/10 active:bg-white/20 transition focus:outline-none">
+        <div id="headerAvatarContainer" class="w-16 h-16 flex-shrink-0 drop-shadow-md">
+          <!-- รูปโปรไฟล์ 3D SVG กรอบทอง พื้นหลังม่วง จะถูกสร้างอัตโนมัติที่นี่ -->
+        </div>
+        <div class="min-w-0 flex-1">
+          <div class="flex items-center gap-1.5">
+            <h1 id="headerUserName" class="text-xl font-bold truncate leading-snug">แตะเพื่อตั้งชื่อ</h1>
+            <svg class="w-4 h-4 text-teal-100 flex-shrink-0" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z"/>
+            </svg>
+          </div>
+          <p id="headerUserMeta" class="text-sm text-teal-50/95 truncate">โรคความดันโลหิตสูง • แตะเพื่อแก้ไข</p>
+          <div class="flex items-center gap-1.5 mt-0.5">
+            <span id="syncStatusDot" class="w-2 h-2 rounded-full bg-emerald-300"></span>
+            <span id="syncStatusText" class="text-xs text-teal-100/90">บันทึกในเครื่องแล้ว</span>
+          </div>
+        </div>
+      </button>
+
+      <!-- ปุ่ม "คัดลอกสรุป" มุมขวาบนสำหรับนำไปวางส่งใน LINE -->
+      <button type="button" onclick="copySummaryToClipboard()" class="flex-shrink-0 flex flex-col items-center justify-center bg-white text-teal-700 hover:bg-teal-50 active:scale-95 transition rounded-2xl px-3 py-2 shadow-md border border-teal-100 min-w-[82px]">
+        <svg class="w-6 h-6 mb-0.5 text-teal-600" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M8 5H6a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2v-1M8 5a2 2 0 002 2h2a2 2 0 002-2M8 5a2 2 0 012-2h2a2 2 0 012 2m0 0h2a2 2 0 012 2v3m2 4H10m0 0l3-3m-3 3l3 3"/>
+        </svg>
+        <span class="text-xs font-bold leading-tight">คัดลอกสรุป</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- ========================================================================
+       พื้นที่เนื้อหาหลัก (สลับแสดงผลตาม 4 แท็บด้านล่าง)
+       ======================================================================== -->
+  <main class="flex-1 w-full max-w-lg mx-auto px-4 pt-4 pb-32">
+
+    <!-- ==================== แท็บที่ 1: หน้าหลัก (Home) ==================== -->
+    <section id="tab-home" class="tab-section fade-in space-y-4">
+      <!-- การ์ดค่าความดันโลหิตล่าสุด -->
+      <div id="latestBpCard" class="bg-white rounded-3xl shadow-md border border-teal-100 overflow-hidden">
+        <!-- เนื้อหาถูกเรนเดอร์จาก JavaScript -->
+      </div>
+
+      <!-- ปุ่มขนาดใหญ่สำหรับกดดูประวัติ กราฟ และแนวโน้มความดัน -->
+      <button type="button" onclick="switchTab('history')" class="w-full bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-600 hover:to-teal-700 active:scale-[0.98] transition text-white rounded-3xl p-5 shadow-lg flex items-center justify-between gap-4 border border-emerald-400/40">
+        <div class="flex items-center gap-4 text-left">
+          <div class="w-14 h-14 rounded-2xl bg-white/20 flex items-center justify-center flex-shrink-0">
+            <svg class="w-8 h-8 text-white" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M7 12l3-3 3 3 4-4M8 21l4-4 4 4M3 4h18M4 4h16v12a1 1 0 01-1 1H5a1 1 0 01-1-1V4z"/>
+            </svg>
+          </div>
+          <div>
+            <p class="text-xl font-bold leading-snug">ประวัติ กราฟ และแนวโน้มความดัน</p>
+            <p id="homeRecordCountHint" class="text-sm text-teal-50 mt-0.5">ดูค่าเฉลี่ย กราฟ 10 ครั้งล่าสุด และประวัติทั้งหมด</p>
+          </div>
+        </div>
+        <svg class="w-7 h-7 flex-shrink-0 text-white/90" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"/>
+        </svg>
+      </button>
+
+      <!-- ทางลัดภาพรวม นัดแพทย์ และ ยาประจำ -->
+      <div class="grid grid-cols-2 gap-3.5">
+        <button type="button" onclick="switchTab('appointments')" class="bg-white rounded-3xl p-4 shadow-sm border border-teal-100 text-left hover:border-teal-300 active:scale-[0.98] transition flex flex-col justify-between min-h-[126px]">
+          <div class="flex items-center justify-between">
+            <span class="w-11 h-11 rounded-2xl bg-amber-100 text-amber-600 flex items-center justify-center">
+              <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/>
+              </svg>
+            </span>
+            <span class="text-xs font-semibold text-teal-600 bg-teal-50 px-2.5 py-1 rounded-full">นัดแพทย์</span>
+          </div>
+          <div class="mt-3">
+            <p id="homeNextApptDate" class="text-base font-bold text-slate-800 leading-tight">ยังไม่มีนัดหมาย</p>
+            <p id="homeNextApptPlace" class="text-sm text-slate-500 truncate mt-0.5">แตะเพื่อเพิ่มวันนัด</p>
+          </div>
+        </button>
+
+        <button type="button" onclick="switchTab('medications')" class="bg-white rounded-3xl p-4 shadow-sm border border-teal-100 text-left hover:border-teal-300 active:scale-[0.98] transition flex flex-col justify-between min-h-[126px]">
+          <div class="flex items-center justify-between">
+            <span class="w-11 h-11 rounded-2xl bg-emerald-100 text-emerald-600 flex items-center justify-center">
+              <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M19.428 15.428a2 2 0 00-1.022-.547l-2.387-.477a6 6 0 00-3.86.517l-.318.158a6 6 0 01-3.86.517L6.05 15.21a2 2 0 00-1.806.547M8 4h8l-1 1v5.172a2 2 0 00.586 1.414l5 5c1.26 1.26.367 3.414-1.415 3.414H4.828c-1.782 0-2.674-2.154-1.414-3.414l5-5A2 2 0 009 10.172V5L8 4z"/>
+              </svg>
+            </span>
+            <span class="text-xs font-semibold text-emerald-700 bg-emerald-50 px-2.5 py-1 rounded-full">ยาประจำ</span>
+          </div>
+          <div class="mt-3">
+            <p id="homeMedCount" class="text-base font-bold text-slate-800 leading-tight">0 รายการ</p>
+            <p class="text-sm text-slate-500 truncate mt-0.5">ดูรายการยาและซองยา</p>
+          </div>
+        </button>
+      </div>
+
+      <!-- แถบเกณฑ์มาตรฐานความดันโลหิตอ่านง่าย -->
+      <div class="bg-white rounded-3xl p-4 shadow-sm border border-teal-100">
+        <p class="text-base font-bold text-teal-800 mb-2.5 flex items-center gap-2">
+          <svg class="w-5 h-5 text-teal-600" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/>
+          </svg>
+          เกณฑ์ระดับความดันโลหิตเบื้องต้น
+        </p>
+        <div class="space-y-2 text-sm">
+          <div class="flex items-center justify-between bg-emerald-50 text-emerald-900 px-3.5 py-2 rounded-2xl border border-emerald-200">
+            <span class="font-bold flex items-center gap-2"><span class="w-3.5 h-3.5 rounded-full bg-emerald-500"></span>ปกติ</span>
+            <span class="font-semibold">น้อยกว่า 130 / 85</span>
+          </div>
+          <div class="flex items-center justify-between bg-amber-50 text-amber-900 px-3.5 py-2 rounded-2xl border border-amber-200">
+            <span class="font-bold flex items-center gap-2"><span class="w-3.5 h-3.5 rounded-full bg-amber-400"></span>สูงเล็กน้อย</span>
+            <span class="font-semibold">130-139 หรือ 85-89</span>
+          </div>
+          <div class="flex items-center justify-between bg-rose-50 text-rose-900 px-3.5 py-2 rounded-2xl border border-rose-200">
+            <span class="font-bold flex items-center gap-2"><span class="w-3.5 h-3.5 rounded-full bg-rose-500"></span>ความดันสูง</span>
+            <span class="font-semibold">ตั้งแต่ 140 / 90 ขึ้นไป</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- ส่วนท้ายหน้าหลัก: ชื่อหน่วยงานและข้อความแจ้งเตือนทางการแพทย์ -->
+      <footer class="pt-4 pb-2 text-center space-y-2">
+        <div class="inline-flex items-center gap-2 bg-teal-100/80 text-teal-800 px-4 py-2 rounded-full text-sm font-bold border border-teal-200">
+          <span>จัดทำโดย ศูนย์ส่งเสริมฟื้นฟูสุขภาพผู้สูงอายุ</span>
+        </div>
+        <p class="text-xs text-slate-500 leading-relaxed px-3">
+          หมายเหตุ: แอปพลิเคชันนี้จัดทำขึ้นเพื่อช่วยจดบันทึกข้อมูลส่วนตัวเท่านั้น ไม่ใช่เครื่องมือวินิจฉัยทางการแพทย์ โปรดปรึกษาแพทย์ผู้เชี่ยวชาญ
+        </p>
+        <div class="pt-1">
+          <button type="button" onclick="promptAdminLogin()" class="inline-flex items-center gap-1.5 text-xs text-slate-400 hover:text-teal-700 font-medium px-3 py-1.5 rounded-full transition">
+            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"/>
+            </svg>
+            <span>สำหรับเจ้าหน้าที่ (Admin)</span>
+          </button>
+        </div>
+      </footer>
+    </section>
+
+    <!-- ==================== แท็บที่ 2: กราฟ และ ประวัติ (History) ==================== -->
+    <section id="tab-history" class="tab-section hidden fade-in space-y-4">
+      <div class="flex items-center justify-between">
+        <h2 class="text-2xl font-bold text-teal-900">กราฟและประวัติความดัน</h2>
+        <span id="historyTotalBadge" class="bg-teal-100 text-teal-800 text-sm font-bold px-3.5 py-1.5 rounded-full">0 ครั้ง</span>
+      </div>
+
+      <!-- การ์ดค่าเฉลี่ยทั้งหมด -->
+      <div class="bg-white rounded-3xl p-5 shadow-md border border-teal-100">
+        <div class="flex items-center justify-between mb-3">
+          <h3 class="text-lg font-bold text-teal-800">ค่าเฉลี่ยทั้งหมด</h3>
+          <span id="avgLevelBadge" class="px-3 py-1 rounded-full text-sm font-bold bg-slate-100 text-slate-600">ยังไม่มีข้อมูล</span>
+        </div>
+        <div class="grid grid-cols-3 gap-2.5 text-center">
+          <div class="bg-teal-50/80 rounded-2xl p-3 border border-teal-100">
+            <p class="text-xs font-semibold text-teal-700">ตัวบน (SYS)</p>
+            <p id="avgSys" class="text-3xl font-bold text-teal-900 mt-1">-</p>
+            <p class="text-[11px] text-slate-500">mmHg</p>
+          </div>
+          <div class="bg-emerald-50/80 rounded-2xl p-3 border border-emerald-100">
+            <p class="text-xs font-semibold text-emerald-700">ตัวล่าง (DIA)</p>
+            <p id="avgDia" class="text-3xl font-bold text-emerald-900 mt-1">-</p>
+            <p class="text-[11px] text-slate-500">mmHg</p>
+          </div>
+          <div class="bg-rose-50/80 rounded-2xl p-3 border border-rose-100">
+            <p class="text-xs font-semibold text-rose-700">ชีพจร</p>
+            <p id="avgPulse" class="text-3xl font-bold text-rose-800 mt-1">-</p>
+            <p class="text-[11px] text-slate-500">ครั้ง/นาที</p>
+          </div>
+        </div>
+      </div>
+
+      <!-- การ์ดกราฟเส้นย้อนหลัง 10 ครั้งล่าสุด -->
+      <div class="bg-white rounded-3xl p-5 shadow-md border border-teal-100">
+        <div class="flex items-center justify-between mb-3">
+          <h3 class="text-lg font-bold text-teal-800">แนวโน้มย้อนหลัง 10 ครั้งล่าสุด</h3>
+          <span class="text-xs text-slate-500 font-medium">หน่วย: mmHg</span>
+        </div>
+        <div id="chartWrapper" class="relative w-full h-64">
+          <canvas id="bpTrendChart"></canvas>
+        </div>
+        <p id="chartEmptyMsg" class="hidden text-center text-slate-500 py-8 text-base">บันทึกค่าความดันอย่างน้อย 1 ครั้งเพื่อดูกราฟแนวโน้ม</p>
+      </div>
+
+      <!-- รายการประวัติทั้งหมด -->
+      <div class="space-y-3">
+        <h3 class="text-lg font-bold text-teal-900 px-1">รายการบันทึกทั้งหมด</h3>
+        <div id="bpHistoryList" class="space-y-3">
+          <!-- รายการถูกเรนเดอร์จาก JavaScript -->
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== แท็บที่ 3: นัดแพทย์ (Appointments) ==================== -->
+    <section id="tab-appointments" class="tab-section hidden fade-in space-y-4">
+      <div class="flex items-center justify-between gap-2">
+        <h2 class="text-2xl font-bold text-teal-900">นัดหมายแพทย์</h2>
+        <button type="button" onclick="openAppointmentModal()" class="bg-teal-600 hover:bg-teal-700 active:scale-95 transition text-white font-bold text-base px-4 py-2.5 rounded-2xl shadow-md flex items-center gap-1.5">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"/>
+          </svg>
+          เพิ่มนัดแพทย์
+        </button>
+      </div>
+
+      <div id="appointmentsList" class="space-y-3.5">
+        <!-- รายการนัดหมายถูกเรนเดอร์จาก JavaScript -->
+      </div>
+    </section>
+
+    <!-- ==================== แท็บที่ 4: ยาประจำ (Medications) ==================== -->
+    <section id="tab-medications" class="tab-section hidden fade-in space-y-4">
+      <div class="flex items-center justify-between gap-2">
+        <h2 class="text-2xl font-bold text-teal-900">ยาที่รับประทานประจำ</h2>
+        <button type="button" onclick="openMedicationModal()" class="bg-emerald-600 hover:bg-emerald-700 active:scale-95 transition text-white font-bold text-base px-4 py-2.5 rounded-2xl shadow-md flex items-center gap-1.5">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"/>
+          </svg>
+          เพิ่มยาประจำ
+        </button>
+      </div>
+
+      <div id="medicationsList" class="space-y-3.5">
+        <!-- รายการยาประจำถูกเรนเดอร์จาก JavaScript -->
+      </div>
+    </section>
+
+    <!-- ==================== แท็บที่ 5: สาระสุขภาพ (ผู้ป่วยดูได้ / เพิ่มสื่อเฉพาะเจ้าหน้าที่ใส่รหัสทุกครั้ง) ==================== -->
+    <section id="tab-health" class="tab-section hidden fade-in space-y-4">
+      <div class="flex items-center justify-between gap-2">
+        <div class="min-w-0">
+          <h2 class="text-2xl font-bold text-teal-900 leading-tight truncate">สาระสุขภาพ</h2>
+          <p id="healthTotalBadge" class="text-xs font-semibold text-teal-700 mt-0.5">ทั้งหมด 0 รายการ</p>
+        </div>
+        <button type="button" onclick="promptAddHealthLink()" class="flex-shrink-0 bg-teal-600 hover:bg-teal-700 active:scale-95 transition text-white font-bold text-sm px-3.5 py-2.5 rounded-2xl shadow-md flex items-center gap-1.5">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"/>
+          </svg>
+          <span>เพิ่มสื่อ (เจ้าหน้าที่)</span>
+        </button>
+      </div>
+
+      <!-- แถบตัวกรองหมวดหมู่สาระสุขภาพ (ทั้งหมด / ความรู้สุขภาพ / คลิปวิดีโอ) -->
+      <div id="healthCategoryFilter" class="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1">
+        <!-- สร้างปุ่มหมวดหมู่จาก JavaScript -->
+      </div>
+
+      <div id="healthLinksList" class="space-y-3.5">
+        <!-- รายการลิงก์สื่อความรู้ถูกเรนเดอร์จาก JavaScript -->
+      </div>
+    </section>
+
+  </main>
+
+  <!-- ========================================================================
+       แถบเมนูนำทางด้านล่าง 5 แท็บ + ปุ่มวงกลมสีเขียวขนาดใหญ่ตรงกลาง "บันทึกค่าความดัน"
+       ======================================================================== -->
+  <nav class="fixed bottom-0 inset-x-0 z-30 bg-white/95 backdrop-blur-md border-t border-teal-100 shadow-[0_-4px_20px_rgba(13,148,136,0.12)] safe-bottom">
+    <div class="max-w-lg mx-auto grid grid-cols-[1fr_1fr_1.32fr_1fr_1fr_1fr] items-end px-1 pt-1.5 pb-1 relative">
+      <!-- แท็บ 1: หน้าหลัก -->
+      <button type="button" id="nav-home" onclick="switchTab('home')" class="nav-btn flex flex-col items-center justify-center py-1.5 rounded-2xl transition text-teal-600">
+        <svg class="w-6 h-6 sm:w-7 sm:h-7" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6"/>
+        </svg>
+        <span class="text-[10px] sm:text-xs font-bold mt-0.5 leading-tight whitespace-nowrap">หน้าหลัก</span>
+      </button>
+
+      <!-- แท็บ 2: กราฟ/ประวัติ -->
+      <button type="button" id="nav-history" onclick="switchTab('history')" class="nav-btn flex flex-col items-center justify-center py-1.5 rounded-2xl transition text-slate-400">
+        <svg class="w-6 h-6 sm:w-7 sm:h-7" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"/>
+        </svg>
+        <span class="text-[10px] sm:text-xs font-bold mt-0.5 leading-tight whitespace-nowrap tracking-tight">กราฟ/ประวัติ</span>
+      </button>
+
+      <!-- ปุ่มกลางขนาดใหญ่: บันทึกค่าความดัน -->
+      <div class="flex flex-col items-center justify-end -mt-8">
+        <button type="button" onclick="openBpModal()" aria-label="บันทึกค่าความดัน" class="w-14 h-14 sm:w-16 sm:h-16 rounded-full bg-gradient-to-br from-emerald-400 via-emerald-500 to-teal-600 text-white shadow-[0_6px_18px_rgba(16,185,129,0.5)] border-4 border-white flex items-center justify-center active:scale-90 transition">
+          <svg class="w-8 h-8 sm:w-9 sm:h-9" fill="none" stroke="currentColor" stroke-width="2.8" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"/>
+          </svg>
+        </button>
+        <span class="text-[10px] sm:text-xs font-extrabold text-emerald-700 mt-1 whitespace-nowrap tracking-tight">บันทึกค่าความดัน</span>
+      </div>
+
+      <!-- แท็บ 3: นัดแพทย์ -->
+      <button type="button" id="nav-appointments" onclick="switchTab('appointments')" class="nav-btn flex flex-col items-center justify-center py-1.5 rounded-2xl transition text-slate-400">
+        <svg class="w-6 h-6 sm:w-7 sm:h-7" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/>
+        </svg>
+        <span class="text-[10px] sm:text-xs font-bold mt-0.5 leading-tight whitespace-nowrap">นัดแพทย์</span>
+      </button>
+
+      <!-- แท็บ 4: ยาประจำ -->
+      <button type="button" id="nav-medications" onclick="switchTab('medications')" class="nav-btn flex flex-col items-center justify-center py-1.5 rounded-2xl transition text-slate-400">
+        <svg class="w-6 h-6 sm:w-7 sm:h-7" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M19.428 15.428a2 2 0 00-1.022-.547l-2.387-.477a6 6 0 00-3.86.517l-.318.158a6 6 0 01-3.86.517L6.05 15.21a2 2 0 00-1.806.547M8 4h8l-1 1v5.172a2 2 0 00.586 1.414l5 5c1.26 1.26.367 3.414-1.415 3.414H4.828c-1.782 0-2.674-2.154-1.414-3.414l5-5A2 2 0 009 10.172V5L8 4z"/>
+        </svg>
+        <span class="text-[10px] sm:text-xs font-bold mt-0.5 leading-tight whitespace-nowrap">ยาประจำ</span>
+      </button>
+
+      <!-- แท็บ 5: สาระสุขภาพ -->
+      <button type="button" id="nav-health" onclick="switchTab('health')" class="nav-btn flex flex-col items-center justify-center py-1.5 rounded-2xl transition text-slate-400">
+        <svg class="w-6 h-6 sm:w-7 sm:h-7" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253"/>
+        </svg>
+        <span class="text-[10px] sm:text-xs font-bold mt-0.5 leading-tight whitespace-nowrap tracking-tight">สาระสุขภาพ</span>
+      </button>
+    </div>
+  </nav>
+
+  <!-- ========================================================================
+       MODAL 1: บันทึก / แก้ไข ค่าความดันโลหิต + AI OCR อ่านจากรูปเครื่องวัด
+       ======================================================================== -->
+  <div id="bpModal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
+    <div class="bg-white w-full max-w-lg rounded-t-3xl sm:rounded-3xl max-h-[92vh] overflow-y-auto shadow-2xl fade-in">
+      <div class="sticky top-0 z-10 bg-gradient-to-r from-teal-600 to-emerald-600 text-white px-5 py-4 flex items-center justify-between rounded-t-3xl">
+        <h3 id="bpModalTitle" class="text-xl font-bold">บันทึกค่าความดันโลหิต</h3>
+        <button type="button" onclick="closeModal('bpModal')" class="w-10 h-10 rounded-full bg-white/20 hover:bg-white/30 flex items-center justify-center">
+          <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
+        </button>
+      </div>
+
+      <form id="bpForm" onsubmit="handleSaveBp(event)" class="p-5 space-y-5">
+        <input type="hidden" id="bpEditId">
+
+        <!-- โซนถ่ายรูป / อัปโหลดรูปหน้าจอเครื่องวัดความดันด้วย AI OCR -->
+        <div class="bg-gradient-to-br from-teal-50 to-emerald-50 border-2 border-dashed border-teal-300 rounded-3xl p-4 space-y-3">
+          <div class="flex items-center gap-3">
+            <span class="w-12 h-12 rounded-2xl bg-teal-600 text-white flex items-center justify-center flex-shrink-0 shadow">
+              <svg class="w-7 h-7" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z"/>
+                <path stroke-linecap="round" stroke-linejoin="round" d="M15 13a3 3 0 11-6 0 3 3 0 016 0z"/>
+              </svg>
+            </span>
+            <div>
+              <p class="font-bold text-teal-900 text-base">ถ่ายรูปหน้าจอเครื่องวัดความดัน</p>
+              <p class="text-xs text-teal-700">ระบบ AI จะอ่านตัวเลข SYS, DIA, ชีพจร และบันทึกให้อัตโนมัติ</p>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-2 gap-2.5">
+            <label class="cursor-pointer bg-teal-600 hover:bg-teal-700 active:scale-95 transition text-white font-bold text-base py-3 px-3 rounded-2xl text-center shadow flex items-center justify-center gap-2">
+              <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z"/><path stroke-linecap="round" stroke-linejoin="round" d="M15 13a3 3 0 11-6 0 3 3 0 016 0z"/></svg>
+              <span>ถ่ายรูป</span>
+              <input type="file" accept="image/*" capture="environment" class="hidden" onchange="handleBpImageUpload(event)">
+            </label>
+            <label class="cursor-pointer bg-white hover:bg-teal-50 active:scale-95 transition text-teal-700 border-2 border-teal-500 font-bold text-base py-3 px-3 rounded-2xl text-center shadow-sm flex items-center justify-center gap-2">
+              <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
+              <span>เลือกรูป</span>
+              <input type="file" accept="image/*" class="hidden" onchange="handleBpImageUpload(event)">
+            </label>
+          </div>
+
+          <!-- ตัวเลือกให้บันทึกอัตโนมัติทันทีหลัง AI อ่านค่าเสร็จ -->
+          <label class="flex items-center gap-2.5 text-sm text-teal-900 font-medium pt-1 cursor-pointer">
+            <input type="checkbox" id="bpAutoSaveToggle" checked class="w-5 h-5 accent-teal-600 rounded">
+            <span>บันทึกข้อมูลให้อัตโนมัติทันทีเมื่อ AI อ่านตัวเลขสำเร็จ</span>
+          </label>
+
+          <!-- สถานะกำลังอ่านภาพด้วย AI -->
+          <div id="aiOcrLoading" class="hidden bg-white rounded-2xl p-3.5 border border-teal-200 flex items-center gap-3">
+            <div class="w-7 h-7 border-4 border-teal-200 border-t-teal-600 rounded-full animate-spin flex-shrink-0"></div>
+            <div>
+              <p class="font-bold text-teal-800 text-sm">กำลังอ่านตัวเลขจากหน้าจอเครื่องวัด...</p>
+              <p class="text-xs text-slate-500">กรุณารอสักครู่</p>
+            </div>
+          </div>
+
+          <!-- พรีวิวรูปภาพที่อัปโหลด -->
+          <div id="bpImagePreviewBox" class="hidden relative">
+            <img id="bpImagePreview" src="" alt="รูปหน้าจอเครื่องวัดความดัน" class="w-full max-h-48 object-contain rounded-2xl bg-slate-900/5 border border-teal-200">
+            <button type="button" onclick="clearBpImage()" class="absolute top-2 right-2 bg-rose-600 text-white rounded-full px-3 py-1 text-xs font-bold shadow">ลบรูป</button>
+          </div>
+        </div>
+
+        <!-- ช่องกรอกตัวเลข ตัวบน (SYS), ตัวล่าง (DIA), ชีพจร (PULSE) — ไม่มีปุ่ม Spinner -->
+        <div class="grid grid-cols-3 gap-3">
+          <div>
+            <label for="bpSys" class="block text-sm font-bold text-teal-900 mb-1.5 text-center">ตัวบน (SYS)</label>
+            <input type="number" inputmode="numeric" id="bpSys" required min="50" max="300" placeholder="120"
+              class="w-full text-center text-3xl font-bold text-teal-900 bg-teal-50/70 border-2 border-teal-200 focus:border-teal-600 focus:bg-white rounded-2xl py-3.5 px-2 outline-none transition">
+            <p class="text-xs text-center text-slate-500 mt-1">mmHg</p>
+          </div>
+          <div>
+            <label for="bpDia" class="block text-sm font-bold text-emerald-900 mb-1.5 text-center">ตัวล่าง (DIA)</label>
+            <input type="number" inputmode="numeric" id="bpDia" required min="30" max="200" placeholder="80"
+              class="w-full text-center text-3xl font-bold text-emerald-900 bg-emerald-50/70 border-2 border-emerald-200 focus:border-emerald-600 focus:bg-white rounded-2xl py-3.5 px-2 outline-none transition">
+            <p class="text-xs text-center text-slate-500 mt-1">mmHg</p>
+          </div>
+          <div>
+            <label for="bpPulse" class="block text-sm font-bold text-rose-800 mb-1.5 text-center">ชีพจร</label>
+            <input type="number" inputmode="numeric" id="bpPulse" required min="30" max="220" placeholder="72"
+              class="w-full text-center text-3xl font-bold text-rose-800 bg-rose-50/70 border-2 border-rose-200 focus:border-rose-500 focus:bg-white rounded-2xl py-3.5 px-2 outline-none transition">
+            <p class="text-xs text-center text-slate-500 mt-1">ครั้ง/นาที</p>
+          </div>
+        </div>
+
+        <!-- วันที่และเวลาที่วัด -->
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label for="bpDate" class="block text-sm font-bold text-slate-700 mb-1">วันที่วัด</label>
+            <input type="date" id="bpDate" required class="w-full text-base font-medium bg-slate-50 border-2 border-slate-200 focus:border-teal-600 rounded-2xl py-3 px-3 outline-none">
+          </div>
+          <div>
+            <label for="bpTime" class="block text-sm font-bold text-slate-700 mb-1">เวลาที่วัด</label>
+            <input type="time" id="bpTime" required class="w-full text-base font-medium bg-slate-50 border-2 border-slate-200 focus:border-teal-600 rounded-2xl py-3 px-3 outline-none">
+          </div>
+        </div>
+
+        <!-- ปุ่มเลือกบันทึกเพิ่มเติมแบบด่วน -->
+        <div>
+          <label class="block text-sm font-bold text-slate-700 mb-2">ช่วงเวลาที่วัด (แตะเลือกได้หลายข้อ)</label>
+          <div id="bpQuickTagsContainer" class="flex flex-wrap gap-2">
+            <!-- สร้างปุ่มด่วนจาก JavaScript -->
+          </div>
+        </div>
+
+        <!-- หมายเหตุอาการเพิ่มเติม -->
+        <div>
+          <label for="bpNote" class="block text-sm font-bold text-slate-700 mb-1">บันทึกอาการเพิ่มเติม (ถ้ามี)</label>
+          <input type="text" id="bpNote" placeholder="เช่น รู้สึกปกติ, เวียนศีรษะเล็กน้อย"
+            class="w-full text-base bg-slate-50 border-2 border-slate-200 focus:border-teal-600 rounded-2xl py-3 px-4 outline-none">
+        </div>
+
+        <!-- ปุ่มบันทึกข้อมูล -->
+        <div class="pt-2 flex gap-3">
+          <button type="button" onclick="closeModal('bpModal')" class="w-1/3 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-lg py-4 rounded-2xl transition">ยกเลิก</button>
+          <button type="submit" class="w-2/3 bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-600 hover:to-teal-700 active:scale-[0.98] text-white font-bold text-lg py-4 rounded-2xl shadow-lg transition">บันทึกค่าความดัน</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ========================================================================
+       MODAL 2: ข้อมูลส่วนตัว รูปโปรไฟล์ 3D อัจฉริยะ และ สำรอง/กู้คืนข้อมูล JSON
+       ======================================================================== -->
+  <div id="profileModal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
+    <div class="bg-white w-full max-w-lg rounded-t-3xl sm:rounded-3xl max-h-[92vh] overflow-y-auto shadow-2xl fade-in">
+      <div class="sticky top-0 z-10 bg-gradient-to-r from-teal-600 to-emerald-600 text-white px-5 py-4 flex items-center justify-between rounded-t-3xl">
+        <h3 class="text-xl font-bold">ข้อมูลส่วนตัวและการสำรองข้อมูล</h3>
+        <button type="button" onclick="closeModal('profileModal')" class="w-10 h-10 rounded-full bg-white/20 hover:bg-white/30 flex items-center justify-center">
+          <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
+        </button>
+      </div>
+
+      <form id="profileForm" onsubmit="handleSaveProfile(event)" class="p-5 space-y-4">
+        <!-- พรีวิวรูปโปรไฟล์ 3D SVG กรอบทอง พื้นหลังม่วง เปลี่ยนอัตโนมัติตามเพศและอายุ -->
+        <div class="flex flex-col items-center py-2">
+          <div id="profilePreviewAvatar" class="w-28 h-28 drop-shadow-xl transition-transform duration-300"></div>
+          <p id="profileAvatarHint" class="text-sm font-semibold text-purple-700 bg-purple-50 px-3.5 py-1 rounded-full mt-2.5 border border-purple-200">รูปโปรไฟล์เปลี่ยนอัตโนมัติตามเพศและอายุ</p>
+        </div>
+
+        <div>
+          <label for="profName" class="block text-base font-bold text-slate-700 mb-1">ชื่อ-นามสกุล</label>
+          <input type="text" id="profName" placeholder="กรอกชื่อ-นามสกุลของท่าน"
+            class="w-full text-lg bg-slate-50 border-2 border-slate-200 focus:border-teal-600 rounded-2xl py-3 px-4 outline-none">
+        </div>
+
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label for="profGender" class="block text-base font-bold text-slate-700 mb-1">เพศ</label>
+            <select id="profGender" onchange="updateProfileAvatarPreview()"
+              class="w-full text-lg bg-slate-50 border-2 border-slate-200 focus:border-teal-600 rounded-2xl py-3 px-3 outline-none">
+              <option value="female">หญิง</option>
+              <option value="male">ชาย</option>
+              <option value="unspecified">ไม่ระบุ</option>
+            </select>
+          </div>
+          <div>
+            <label for="profAge" class="block text-base font-bold text-slate-700 mb-1">อายุ (ปี)</label>
+            <input type="number" inputmode="numeric" id="profAge" min="1" max="120" placeholder="เช่น 65" oninput="updateProfileAvatarPreview()"
+              class="w-full text-lg font-bold text-center bg-slate-50 border-2 border-slate-200 focus:border-teal-600 rounded-2xl py-3 px-3 outline-none">
+          </div>
+        </div>
+
+        <div>
+          <label for="profDisease" class="block text-base font-bold text-slate-700 mb-1">โรคประจำตัว</label>
+          <input type="text" id="profDisease" placeholder="โรคความดันโลหิตสูง"
+            class="w-full text-lg bg-slate-50 border-2 border-slate-200 focus:border-teal-600 rounded-2xl py-3 px-4 outline-none">
+        </div>
+
+        <button type="submit" class="w-full bg-gradient-to-r from-teal-600 to-emerald-600 hover:from-teal-700 hover:to-emerald-700 active:scale-[0.98] text-white font-bold text-lg py-4 rounded-2xl shadow-lg transition">บันทึกข้อมูลส่วนตัว</button>
+
+        <!-- โซนสำรองข้อมูลและกู้คืนข้อมูล JSON กรณีเปลี่ยนมือถือเครื่องใหม่ -->
+        <div class="border-t-2 border-teal-100 pt-4 mt-4 space-y-3">
+          <p class="text-base font-bold text-teal-900 flex items-center gap-2">
+            <svg class="w-5 h-5 text-teal-600" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"/>
+            </svg>
+            สำรอง / กู้คืนข้อมูล (กรณีเปลี่ยนมือถือเครื่องใหม่)
+          </p>
+          <div class="grid grid-cols-2 gap-3">
+            <button type="button" onclick="exportBackupJson()" class="bg-teal-50 hover:bg-teal-100 text-teal-800 border-2 border-teal-300 font-bold text-base py-3 px-3 rounded-2xl flex items-center justify-center gap-2 active:scale-95 transition">
+              <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/></svg>
+              สำรอง (Export)
+            </button>
+            <label class="cursor-pointer bg-amber-50 hover:bg-amber-100 text-amber-900 border-2 border-amber-300 font-bold text-base py-3 px-3 rounded-2xl flex items-center justify-center gap-2 active:scale-95 transition">
+              <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"/></svg>
+              กู้คืน (Import)
+              <input type="file" accept=".json,application/json" class="hidden" onchange="importBackupJson(event)">
+            </label>
+          </div>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ========================================================================
+       MODAL 3: เพิ่ม / แก้ไข นัดหมายแพทย์
+       ======================================================================== -->
+  <div id="appointmentModal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
+    <div class="bg-white w-full max-w-lg rounded-t-3xl sm:rounded-3xl max-h-[92vh] overflow-y-auto shadow-2xl fade-in">
+      <div class="sticky top-0 z-10 bg-gradient-to-r from-teal-600 to-emerald-600 text-white px-5 py-4 flex items-center justify-between rounded-t-3xl">
+        <h3 id="apptModalTitle" class="text-xl font-bold">เพิ่มนัดหมายแพทย์</h3>
+        <button type="button" onclick="closeModal('appointmentModal')" class="w-10 h-10 rounded-full bg-white/20 hover:bg-white/30 flex items-center justify-center">
+          <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
+        </button>
+      </div>
+
+      <form id="appointmentForm" onsubmit="handleSaveAppointment(event)" class="p-5 space-y-4">
+        <input type="hidden" id="apptEditId">
+
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label for="apptDate" class="block text-base font-bold text-slate-700 mb-1">วันที่นัด</label>
+            <input type="date" id="apptDate" required class="w-full text-base bg-slate-50 border-2 border-slate-200 focus:border-teal-600 rounded-2xl py-3 px-3 outline-none">
+          </div>
+          <div>
+            <label for="apptTime" class="block text-base font-bold text-slate-700 mb-1">เวลานัด</label>
+            <input type="time" id="apptTime" required class="w-full text-base bg-slate-50 border-2 border-slate-200 focus:border-teal-600 rounded-2xl py-3 px-3 outline-none">
+          </div>
+        </div>
+
+        <div>
+          <label for="apptLocation" class="block text-base font-bold text-slate-700 mb-1">สถานที่นัด</label>
+          <input type="text" id="apptLocation" required placeholder="ศูนย์ส่งเสริมฟื้นฟูสุขภาพผู้สูงอายุ"
+            class="w-full text-base bg-slate-50 border-2 border-slate-200 focus:border-teal-600 rounded-2xl py-3 px-4 outline-none">
+        </div>
+
+        <div>
+          <label for="apptDoctor" class="block text-base font-bold text-slate-700 mb-1">ชื่อแพทย์ / คลินิก</label>
+          <input type="text" id="apptDoctor" placeholder="เช่น นพ.สมชาย ใจดี หรือ คลินิกความดัน"
+            class="w-full text-base bg-slate-50 border-2 border-slate-200 focus:border-teal-600 rounded-2xl py-3 px-4 outline-none">
+        </div>
+
+        <div>
+          <label for="apptPrep" class="block text-base font-bold text-slate-700 mb-1">สิ่งที่ต้องเตรียมตัว</label>
+          <div class="flex flex-wrap gap-1.5 mb-2">
+            <button type="button" onclick="appendApptPrep('งดน้ำและอาหารหลังเที่ยงคืน')" class="text-xs bg-teal-50 text-teal-800 border border-teal-200 px-3 py-1.5 rounded-full font-semibold">+ งดน้ำงดอาหาร</button>
+            <button type="button" onclick="appendApptPrep('นำยาเดิมทั้งหมดมาด้วย')" class="text-xs bg-teal-50 text-teal-800 border border-teal-200 px-3 py-1.5 rounded-full font-semibold">+ นำยาเดิมมาด้วย</button>
+            <button type="button" onclick="appendApptPrep('นำบัตรประชาชนและใบนัดมาด้วย')" class="text-xs bg-teal-50 text-teal-800 border border-teal-200 px-3 py-1.5 rounded-full font-semibold">+ บัตรประชาชน/ใบนัด</button>
+          </div>
+          <textarea id="apptPrep" rows="2" placeholder="ระบุสิ่งที่ต้องเตรียมตัวก่อนพบแพทย์"
+            class="w-full text-base bg-slate-50 border-2 border-slate-200 focus:border-teal-600 rounded-2xl py-3 px-4 outline-none"></textarea>
+        </div>
+
+        <div>
+          <label for="apptRemindDays" class="block text-base font-bold text-slate-700 mb-1">แจ้งเตือนล่วงหน้า (แสดงแถบสีเหลืองด้านบน)</label>
+          <select id="apptRemindDays" class="w-full text-base font-semibold bg-amber-50 border-2 border-amber-300 focus:border-amber-500 rounded-2xl py-3 px-4 outline-none text-amber-950">
+            <option value="1">ล่วงหน้า 1 วัน</option>
+            <option value="2">ล่วงหน้า 2 วัน</option>
+            <option value="3" selected>ล่วงหน้า 3 วัน</option>
+            <option value="7">ล่วงหน้า 7 วัน</option>
+          </select>
+        </div>
+
+        <!-- ถ่ายรูป / แนบภาพใบนัดแพทย์ -->
+        <div class="bg-slate-50 border-2 border-dashed border-slate-300 rounded-2xl p-3.5 space-y-2.5">
+          <p class="text-sm font-bold text-slate-700">แนบภาพใบนัดแพทย์ (ถ้ามี)</p>
+          <div class="grid grid-cols-2 gap-2">
+            <label class="cursor-pointer bg-teal-600 text-white text-sm font-bold py-2.5 rounded-xl text-center">
+              ถ่ายรูปใบนัด
+              <input type="file" accept="image/*" capture="environment" class="hidden" onchange="handleGenericImageUpload(event, 'appt')">
+            </label>
+            <label class="cursor-pointer bg-white text-teal-700 border border-teal-500 text-sm font-bold py-2.5 rounded-xl text-center">
+              เลือกรูปใบนัด
+              <input type="file" accept="image/*" class="hidden" onchange="handleGenericImageUpload(event, 'appt')">
+            </label>
+          </div>
+          <div id="apptImagePreviewBox" class="hidden relative">
+            <img id="apptImagePreview" src="" alt="ภาพใบนัดแพทย์" class="w-full max-h-48 object-contain rounded-xl bg-white border">
+            <button type="button" onclick="clearGenericImage('appt')" class="absolute top-2 right-2 bg-rose-600 text-white rounded-full px-3 py-1 text-xs font-bold shadow">ลบรูป</button>
+          </div>
+        </div>
+
+        <div class="pt-2 flex gap-3">
+          <button type="button" onclick="closeModal('appointmentModal')" class="w-1/3 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-lg py-4 rounded-2xl">ยกเลิก</button>
+          <button type="submit" class="w-2/3 bg-gradient-to-r from-teal-600 to-emerald-600 text-white font-bold text-lg py-4 rounded-2xl shadow-lg">บันทึกนัดหมาย</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ========================================================================
+       MODAL 4: เพิ่ม / แก้ไข ยาที่รับประทานประจำ
+       ======================================================================== -->
+  <div id="medicationModal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
+    <div class="bg-white w-full max-w-lg rounded-t-3xl sm:rounded-3xl max-h-[92vh] overflow-y-auto shadow-2xl fade-in">
+      <div class="sticky top-0 z-10 bg-gradient-to-r from-emerald-600 to-teal-600 text-white px-5 py-4 flex items-center justify-between rounded-t-3xl">
+        <h3 id="medModalTitle" class="text-xl font-bold">เพิ่มรายการยาประจำ</h3>
+        <button type="button" onclick="closeModal('medicationModal')" class="w-10 h-10 rounded-full bg-white/20 hover:bg-white/30 flex items-center justify-center">
+          <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
+        </button>
+      </div>
+
+      <form id="medicationForm" onsubmit="handleSaveMedication(event)" class="p-5 space-y-4">
+        <input type="hidden" id="medEditId">
+
+        <div>
+          <label for="medName" class="block text-base font-bold text-slate-700 mb-1">ชื่อยา</label>
+          <input type="text" id="medName" required placeholder="เช่น แอมโลดิปีน (Amlodipine 5 มก.)"
+            class="w-full text-lg bg-slate-50 border-2 border-slate-200 focus:border-emerald-600 rounded-2xl py-3 px-4 outline-none">
+        </div>
+
+        <div>
+          <label for="medDosage" class="block text-base font-bold text-slate-700 mb-1">วิธีรับประทาน</label>
+          <!-- ปุ่มเลือกด่วนวิธีรับประทานยา -->
+          <div class="flex flex-wrap gap-1.5 mb-2">
+            <button type="button" onclick="setMedDosage('ครั้งละ 1 เม็ด หลังอาหารเช้า')" class="text-xs bg-emerald-50 text-emerald-800 border border-emerald-200 px-3 py-1.5 rounded-full font-semibold">ครั้งละ 1 เม็ด หลังอาหารเช้า</button>
+            <button type="button" onclick="setMedDosage('ครั้งละ 1 เม็ด หลังอาหารเย็น')" class="text-xs bg-emerald-50 text-emerald-800 border border-emerald-200 px-3 py-1.5 rounded-full font-semibold">ครั้งละ 1 เม็ด หลังอาหารเย็น</button>
+            <button type="button" onclick="setMedDosage('ครั้งละ 1 เม็ด ก่อนนอน')" class="text-xs bg-emerald-50 text-emerald-800 border border-emerald-200 px-3 py-1.5 rounded-full font-semibold">ครั้งละ 1 เม็ด ก่อนนอน</button>
+            <button type="button" onclick="setMedDosage('ครั้งละ 1 เม็ด หลังอาหารเช้า-เย็น')" class="text-xs bg-emerald-50 text-emerald-800 border border-emerald-200 px-3 py-1.5 rounded-full font-semibold">ครั้งละ 1 เม็ด หลังอาหารเช้า-เย็น</button>
+            <button type="button" onclick="setMedDosage('ครั้งละ 1 เม็ด ก่อนอาหารเช้า')" class="text-xs bg-emerald-50 text-emerald-800 border border-emerald-200 px-3 py-1.5 rounded-full font-semibold">ครั้งละ 1 เม็ด ก่อนอาหารเช้า</button>
+            <button type="button" onclick="setMedDosage('ครั้งละ ½ เม็ด หลังอาหารเช้า')" class="text-xs bg-emerald-50 text-emerald-800 border border-emerald-200 px-3 py-1.5 rounded-full font-semibold">ครั้งละ ½ เม็ด หลังอาหารเช้า</button>
+          </div>
+          <input type="text" id="medDosage" required placeholder="พิมพ์หรือแตะเลือกวิธีรับประทานด้านบน"
+            class="w-full text-base bg-slate-50 border-2 border-slate-200 focus:border-emerald-600 rounded-2xl py-3 px-4 outline-none">
+        </div>
+
+        <div>
+          <label for="medNote" class="block text-base font-bold text-slate-700 mb-1">สรรพคุณ / หมายเหตุเพิ่มเติม (ถ้ามี)</label>
+          <input type="text" id="medNote" placeholder="เช่น ยาลดความดัน เม็ดสีขาว"
+            class="w-full text-base bg-slate-50 border-2 border-slate-200 focus:border-emerald-600 rounded-2xl py-3 px-4 outline-none">
+        </div>
+
+        <!-- ถ่ายรูป / แนบภาพซองยาหรือเม็ดยา -->
+        <div class="bg-slate-50 border-2 border-dashed border-slate-300 rounded-2xl p-3.5 space-y-2.5">
+          <p class="text-sm font-bold text-slate-700">แนบภาพซองยา หรือเม็ดยา (ถ้ามี)</p>
+          <div class="grid grid-cols-2 gap-2">
+            <label class="cursor-pointer bg-emerald-600 text-white text-sm font-bold py-2.5 rounded-xl text-center">
+              ถ่ายรูปซองยา
+              <input type="file" accept="image/*" capture="environment" class="hidden" onchange="handleGenericImageUpload(event, 'med')">
+            </label>
+            <label class="cursor-pointer bg-white text-emerald-700 border border-emerald-500 text-sm font-bold py-2.5 rounded-xl text-center">
+              เลือกรูปยา
+              <input type="file" accept="image/*" class="hidden" onchange="handleGenericImageUpload(event, 'med')">
+            </label>
+          </div>
+          <div id="medImagePreviewBox" class="hidden relative">
+            <img id="medImagePreview" src="" alt="ภาพซองยาหรือเม็ดยา" class="w-full max-h-48 object-contain rounded-xl bg-white border">
+            <button type="button" onclick="clearGenericImage('med')" class="absolute top-2 right-2 bg-rose-600 text-white rounded-full px-3 py-1 text-xs font-bold shadow">ลบรูป</button>
+          </div>
+        </div>
+
+        <div class="pt-2 flex gap-3">
+          <button type="button" onclick="closeModal('medicationModal')" class="w-1/3 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-lg py-4 rounded-2xl">ยกเลิก</button>
+          <button type="submit" class="w-2/3 bg-gradient-to-r from-emerald-600 to-teal-600 text-white font-bold text-lg py-4 rounded-2xl shadow-lg">บันทึกรายการยา</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ========================================================================
+       หน้าผู้ดูแลระบบ (ADMIN DASHBOARD) — แยกส่วนจากหน้าผู้ป่วยอย่างชัดเจน
+       ======================================================================== -->
+  <div id="adminPanel" class="hidden fixed inset-0 z-[45] bg-slate-50 overflow-y-auto fade-in">
+    <!-- ส่วนหัวหน้า Admin -->
+    <div class="sticky top-0 z-20 bg-gradient-to-r from-slate-800 to-teal-900 text-white shadow-lg">
+      <div class="max-w-2xl mx-auto px-4 py-3.5 flex items-center justify-between gap-3">
+        <div class="flex items-center gap-2.5 min-w-0">
+          <span class="w-10 h-10 rounded-2xl bg-teal-500/20 border border-teal-400/40 flex items-center justify-center flex-shrink-0">
+            <svg class="w-6 h-6 text-teal-300" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"/>
+            </svg>
+          </span>
+          <div class="min-w-0">
+            <h2 class="text-lg font-bold leading-tight truncate">ระบบผู้ดูแล (Admin)</h2>
+            <p class="text-xs text-teal-200 truncate">ศูนย์ส่งเสริมฟื้นฟูสุขภาพผู้สูงอายุ</p>
+          </div>
+        </div>
+        <button type="button" onclick="logoutAdmin()" class="flex-shrink-0 bg-white/15 hover:bg-white/25 active:scale-95 transition text-white text-sm font-bold px-3.5 py-2 rounded-xl border border-white/20">
+          กลับหน้าผู้ป่วย
+        </button>
+      </div>
+
+      <!-- แถบเมนูย่อยหน้า Admin -->
+      <div class="max-w-2xl mx-auto px-4 pb-3 flex gap-2 overflow-x-auto no-scrollbar">
+        <button type="button" id="admin-nav-health" onclick="switchAdminTab('health')" class="admin-tab-btn flex-1 whitespace-nowrap bg-teal-500 text-white font-bold text-sm py-2 px-3 rounded-xl shadow-sm transition">
+          จัดการสาระสุขภาพ
+        </button>
+        <button type="button" id="admin-nav-patients" onclick="switchAdminTab('patients')" class="admin-tab-btn flex-1 whitespace-nowrap bg-white/10 text-teal-100 hover:bg-white/20 font-bold text-sm py-2 px-3 rounded-xl transition">
+          ข้อมูลผู้ป่วย
+        </button>
+        <button type="button" id="admin-nav-settings" onclick="switchAdminTab('settings')" class="admin-tab-btn flex-1 whitespace-nowrap bg-white/10 text-teal-100 hover:bg-white/20 font-bold text-sm py-2 px-3 rounded-xl transition">
+          ตั้งค่าระบบ
+        </button>
+      </div>
+    </div>
+
+    <!-- เนื้อหาหน้า Admin -->
+    <div class="max-w-2xl mx-auto px-4 py-5 pb-16 space-y-4">
+
+      <!-- Admin Tab 1: จัดการสื่อความรู้ (สาระสุขภาพ) -->
+      <div id="admin-section-health" class="admin-section space-y-4">
+        <div class="flex items-center justify-between gap-2">
+          <div>
+            <h3 class="text-xl font-bold text-slate-800">จัดการสื่อความรู้สุขภาพ</h3>
+            <p class="text-xs text-slate-500">สื่อที่เพิ่มในหน้านี้จะแสดงในหน้า "สาระสุขภาพ" ของผู้ป่วยทุกคน</p>
+          </div>
+          <button type="button" onclick="promptAddHealthLink()" class="flex-shrink-0 bg-teal-600 hover:bg-teal-700 active:scale-95 transition text-white font-bold text-sm px-4 py-2.5 rounded-2xl shadow-md flex items-center gap-1.5">
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"/>
+            </svg>
+            เพิ่มสื่อความรู้
+          </button>
+        </div>
+
+        <!-- ตัวกรองหมวดหมู่ในหน้า Admin -->
+        <div id="adminHealthCategoryFilter" class="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1"></div>
+
+        <!-- รายการสื่อความรู้สำหรับ Admin (เพิ่ม/แก้ไข/ลบได้) -->
+        <div id="adminHealthLinksList" class="space-y-3"></div>
+      </div>
+
+      <!-- Admin Tab 2: ข้อมูลผู้ป่วยและรายงานสรุป -->
+      <div id="admin-section-patients" class="admin-section hidden space-y-4">
+        <div class="flex items-center justify-between gap-2">
+          <h3 class="text-xl font-bold text-slate-800">ภาพรวมผู้ป่วยและฐานข้อมูล</h3>
+          <button type="button" onclick="loadAdminDashboardData(true)" class="bg-teal-50 hover:bg-teal-100 text-teal-800 border border-teal-200 font-bold text-sm px-3.5 py-2 rounded-xl flex items-center gap-1.5 active:scale-95">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/>
+            </svg>
+            รีเฟรช
+          </button>
+        </div>
+
+        <!-- การ์ดสถิติสรุป -->
+        <div class="grid grid-cols-3 gap-3 text-center">
+          <div class="bg-white rounded-2xl p-3.5 shadow-sm border border-slate-200">
+            <p class="text-xs font-semibold text-slate-500">ผู้ป่วยทั้งหมด</p>
+            <p id="adminStatUsers" class="text-2xl font-extrabold text-teal-700 mt-1">0</p>
+            <p class="text-[11px] text-slate-400">ราย</p>
+          </div>
+          <div class="bg-white rounded-2xl p-3.5 shadow-sm border border-slate-200">
+            <p class="text-xs font-semibold text-slate-500">บันทึกความดัน</p>
+            <p id="adminStatBp" class="text-2xl font-extrabold text-emerald-700 mt-1">0</p>
+            <p class="text-[11px] text-slate-400">ครั้ง</p>
+          </div>
+          <div class="bg-white rounded-2xl p-3.5 shadow-sm border border-slate-200">
+            <p class="text-xs font-semibold text-slate-500">สื่อความรู้</p>
+            <p id="adminStatHealth" class="text-2xl font-extrabold text-amber-600 mt-1">0</p>
+            <p class="text-[11px] text-slate-400">รายการ</p>
+          </div>
+        </div>
+
+        <!-- ลิงก์เปิดฐานข้อมูล Google Sheets (แสดงเมื่อติดตั้งบน Google Apps Script) -->
+        <div id="adminSheetLinkBox" class="hidden bg-emerald-50 border border-emerald-200 rounded-2xl p-3.5 flex items-center justify-between gap-3">
+          <div class="min-w-0">
+            <p class="text-sm font-bold text-emerald-900">ฐานข้อมูล Google Sheets เชื่อมต่อแล้ว</p>
+            <p class="text-xs text-emerald-700">สามารถเปิดดูตารางข้อมูลและส่งออกรายงานได้ทันที</p>
+          </div>
+          <a id="adminSheetUrl" href="#" target="_blank" rel="noopener noreferrer" class="flex-shrink-0 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold px-3.5 py-2 rounded-xl shadow">
+            เปิดตารางข้อมูล
+          </a>
+        </div>
+
+        <!-- ช่องค้นหาผู้ป่วย -->
+        <input type="text" id="adminPatientSearch" oninput="renderAdminPatientsList()" placeholder="ค้นหาชื่อผู้ป่วย หรือโรคประจำตัว..."
+          class="w-full text-base bg-white border-2 border-slate-200 focus:border-teal-600 rounded-2xl py-3 px-4 outline-none">
+
+        <!-- รายชื่อผู้ป่วย -->
+        <div id="adminPatientsList" class="space-y-3"></div>
+      </div>
+
+      <!-- Admin Tab 3: ตั้งค่าระบบสำหรับเจ้าหน้าที่ -->
+      <div id="admin-section-settings" class="admin-section hidden space-y-4">
+        <h3 class="text-xl font-bold text-slate-800">ตั้งค่าระบบ (เฉพาะเจ้าหน้าที่)</h3>
+
+        <form id="adminSettingsForm" onsubmit="handleSaveAdminSettings(event)" class="bg-white rounded-3xl p-5 shadow-sm border border-slate-200 space-y-4">
+          <div>
+            <label for="adminOcrKeyInput" class="block text-base font-bold text-slate-700 mb-1">รหัสเชื่อมต่อระบบอ่านตัวเลขจากภาพอัตโนมัติ</label>
+            <input type="password" id="adminOcrKeyInput" placeholder="วางรหัส API Key ของระบบอ่านภาพ (เว้นว่างหากไม่เปลี่ยน)"
+              class="w-full text-base bg-slate-50 border-2 border-slate-200 focus:border-teal-600 rounded-2xl py-3 px-4 outline-none">
+            <p id="adminOcrKeyStatus" class="text-xs text-slate-500 mt-1">เมื่อบันทึกแล้ว ผู้ป่วยทุกเครื่องจะใช้งานกล้องอ่านค่าความดันอัตโนมัติได้ทันที</p>
+          </div>
+
+          <div class="border-t border-slate-100 pt-4">
+            <label for="adminNewPasscode" class="block text-base font-bold text-slate-700 mb-1">เปลี่ยนรหัสผ่านเข้าหน้า Admin (ถ้าต้องการ)</label>
+            <input type="password" id="adminNewPasscode" placeholder="กรอกรหัสผ่านใหม่ (อย่างน้อย 4 ตัวอักษร)"
+              class="w-full text-base bg-slate-50 border-2 border-slate-200 focus:border-teal-600 rounded-2xl py-3 px-4 outline-none">
+            <p class="text-xs text-slate-500 mt-1">รหัสผ่านเริ่มต้นของระบบคือ <span class="font-bold text-teal-700">admin1234</span></p>
+          </div>
+
+          <button type="submit" class="w-full bg-gradient-to-r from-teal-600 to-emerald-600 hover:from-teal-700 hover:to-emerald-700 active:scale-[0.98] text-white font-bold text-base py-3.5 rounded-2xl shadow-md transition">
+            บันทึกการตั้งค่าระบบ
+          </button>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <!-- ========================================================================
+       MODAL 5: เพิ่ม / แก้ไข ลิงก์สื่อความรู้ (เฉพาะเจ้าหน้าที่ผู้ดูแลระบบ)
+       ======================================================================== -->
+  <div id="healthModal" class="hidden fixed inset-0 z-[55] bg-slate-900/60 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
+    <div class="bg-white w-full max-w-lg rounded-t-3xl sm:rounded-3xl max-h-[92vh] overflow-y-auto shadow-2xl fade-in">
+      <div class="sticky top-0 z-10 bg-gradient-to-r from-teal-600 to-emerald-600 text-white px-5 py-4 flex items-center justify-between rounded-t-3xl">
+        <h3 id="healthModalTitle" class="text-xl font-bold">เพิ่มสื่อความรู้สุขภาพ</h3>
+        <button type="button" onclick="closeModal('healthModal')" class="w-10 h-10 rounded-full bg-white/20 hover:bg-white/30 flex items-center justify-center">
+          <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
+        </button>
+      </div>
+
+      <form id="healthForm" onsubmit="handleSaveHealthLink(event)" class="p-5 space-y-4">
+        <input type="hidden" id="healthEditId">
+
+        <div>
+          <label for="healthTitle" class="block text-base font-bold text-slate-700 mb-1">ชื่อเรื่อง / หัวข้อสื่อความรู้</label>
+          <input type="text" id="healthTitle" required placeholder="เช่น อาหารลดเค็มสำหรับผู้สูงอายุ, ท่ากายบริหารลดความดัน"
+            class="w-full text-lg bg-slate-50 border-2 border-slate-200 focus:border-teal-600 rounded-2xl py-3 px-4 outline-none">
+        </div>
+
+        <div>
+          <label for="healthUrl" class="block text-base font-bold text-slate-700 mb-1">ลิงก์สื่อความรู้ (URL)</label>
+          <input type="url" id="healthUrl" required placeholder="https://www.youtube.com/... หรือลิงก์เว็บไซต์"
+            class="w-full text-base bg-slate-50 border-2 border-slate-200 focus:border-teal-600 rounded-2xl py-3 px-4 outline-none">
+          <p class="text-xs text-slate-500 mt-1">รองรับลิงก์ YouTube, เว็บไซต์, Facebook, PDF หรือ Google Drive</p>
+        </div>
+
+        <div>
+          <label for="healthCategory" class="block text-base font-bold text-slate-700 mb-1">หมวดหมู่</label>
+          <select id="healthCategory" class="w-full text-base font-semibold bg-teal-50/70 border-2 border-teal-200 focus:border-teal-600 rounded-2xl py-3 px-4 outline-none text-teal-950">
+            <option value="ความรู้สุขภาพ">ความรู้สุขภาพ</option>
+            <option value="คลิปวิดีโอ">คลิปวิดีโอ</option>
+          </select>
+        </div>
+
+        <div>
+          <label for="healthDesc" class="block text-base font-bold text-slate-700 mb-1">คำอธิบายสั้นๆ (ถ้ามี)</label>
+          <textarea id="healthDesc" rows="2" placeholder="ระบุรายละเอียดเพิ่มเติมเพื่อให้เปิดดูได้ง่ายขึ้น"
+            class="w-full text-base bg-slate-50 border-2 border-slate-200 focus:border-teal-600 rounded-2xl py-3 px-4 outline-none"></textarea>
+        </div>
+
+        <div class="pt-2 flex gap-3">
+          <button type="button" onclick="closeModal('healthModal')" class="w-1/3 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-lg py-4 rounded-2xl">ยกเลิก</button>
+          <button type="submit" class="w-2/3 bg-gradient-to-r from-teal-600 to-emerald-600 text-white font-bold text-lg py-4 rounded-2xl shadow-lg">บันทึกสื่อความรู้</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ========================================================================
+       MODAL 6: ขยายดูรูปภาพขนาดใหญ่ (สำหรับรูปเครื่องวัด ใบนัด และซองยา)
+       ======================================================================== -->
+  <div id="imageLightbox" class="hidden fixed inset-0 z-[60] bg-black/90 backdrop-blur-sm flex flex-col items-center justify-center p-4" onclick="closeModal('imageLightbox')">
+    <div class="w-full max-w-lg flex items-center justify-between text-white mb-3" onclick="event.stopPropagation()">
+      <p id="lightboxCaption" class="text-lg font-bold truncate pr-4">ภาพขยาย</p>
+      <button type="button" onclick="closeModal('imageLightbox')" class="bg-white/20 hover:bg-white/30 text-white font-bold px-4 py-2 rounded-2xl text-base">ปิดภาพ</button>
+    </div>
+    <img id="lightboxImg" src="" alt="ภาพขยาย" class="max-w-full max-h-[80vh] rounded-2xl shadow-2xl object-contain" onclick="event.stopPropagation()">
+  </div>
+
+  <!-- ========================================================================
+       สคริปต์หลักของเว็บแอปพลิเคชัน
+       ======================================================================== -->
+  <script>
+    // =========================================================================
+    // 1. ค่าคงที่และสถานะของแอปพลิเคชัน (State & Storage)
+    // =========================================================================
+    const STORAGE_KEY = 'elderly_bp_tracker_data_v1';
+    const GLOBAL_HEALTH_STORAGE_KEY = 'elderly_bp_global_health_v1';
+    const ADMIN_LOCAL_SETTINGS_KEY = 'elderly_bp_admin_settings_v1';
+    const DEFAULT_ADMIN_PASSCODE = 'admin1234';
+    const HEALTH_MEDIA_STAFF_CODE = '0933268914';
+    const ORG_NAME = 'ศูนย์ส่งเสริมฟื้นฟูสุขภาพผู้สูงอายุ';
+    const BP_QUICK_TAGS = [
+      'หลังตื่นนอน',
+      'ก่อนทานยาความดัน',
+      'หลังทานยาแล้ว',
+      'ก่อนนอน',
+      'ระหว่างวัน'
+    ];
+    const HEALTH_CATEGORIES = [
+      'ทั้งหมด',
+      'ความรู้สุขภาพ',
+      'คลิปวิดีโอ'
+    ];
+
+    // ค่าเริ่มต้นของข้อมูลผู้ป่วย
+    let appState = {
+      userId: '',
+      profile: {
+        name: '',
+        gender: 'female',
+        age: '',
+        disease: 'โรคความดันโลหิตสูง'
+      },
+      bpRecords: [],
+      appointments: [],
+      medications: []
+    };
+
+    // รายการสาระสุขภาพส่วนกลาง (จัดการโดย Admin ผู้ป่วยดูได้อย่างเดียว)
+    let globalHealthLinks = [];
+
+    // สถานะฝั่ง Admin
+    let isAdminLoggedIn = false;
+    let currentAdminPasscode = '';
+    let verifiedHealthAddCode = '';
+    let currentAdminTab = 'health';
+    let currentAdminHealthCategory = 'ทั้งหมด';
+    let adminPatientsData = [];
+    let adminDashboardStats = { users: 0, bpRecords: 0, healthLinks: 0 };
+    let adminSpreadsheetUrl = '';
+    let adminLocalSettings = {
+      passcode: DEFAULT_ADMIN_PASSCODE,
+      ocrApiKey: ''
+    };
+
+    // ตัวแปรชั่วคราวสำหรับฟอร์ม
+    let currentTab = 'home';
+    let currentHealthCategory = 'ทั้งหมด';
+    let selectedBpTags = [];
+    let tempBpImage = '';
+    let tempApptImage = '';
+    let tempMedImage = '';
+    let bpChartInstance = null;
+    let serverGeminiKey = '';
+
+    // =========================================================================
+    // 2. การเริ่มต้นระบบ (Initialization & PWA Setup)
+    // =========================================================================
+    window.addEventListener('DOMContentLoaded', () => {
+      setupPwaMetadata();
+      loadAppState();
+      loadLocalAdminSettings();
+      loadGlobalHealthLinksLocal();
+      buildBpQuickTags();
+      renderAll();
+      fetchServerGeminiKeyIfAvailable();
+      fetchPublicHealthLinksFromServer();
+    });
+
+    /**
+     * สร้างไอคอนแอปและไฟล์ Manifest แบบไดนามิกเพื่อให้เพิ่มลงหน้าจอหลักเป็น PWA ได้ทั้ง iOS และ Android
+     */
+    function setupPwaMetadata() {
+      try {
+        const iconSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 192">
+          <defs>
+            <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+              <stop offset="0%" stop-color="#14b8a6"/>
+              <stop offset="100%" stop-color="#059669"/>
+            </linearGradient>
+          </defs>
+          <rect width="192" height="192" rx="44" fill="url(#bg)"/>
+          <path d="M96 146C96 146 42 112 42 74C42 54 57 40 75 40C85.5 40 92.5 46 96 53C99.5 46 106.5 40 117 40C135 40 150 54 150 74C150 112 96 146 96 146Z" fill="#ffffff"/>
+          <path d="M58 88H78L88 66L102 110L112 88H134" stroke="#0d9488" stroke-width="8" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+        </svg>`;
+        const svgBlob = new Blob([iconSvg], { type: 'image/svg+xml' });
+        const iconUrl = URL.createObjectURL(svgBlob);
+
+        const appleIcon = document.getElementById('dynamic-apple-icon');
+        if (appleIcon) appleIcon.href = iconUrl;
+
+        const manifestObj = {
+          name: 'สมุดบันทึกความดันโลหิต',
+          short_name: 'บันทึกความดัน',
+          description: 'สมุดบันทึกความดันโลหิตสำหรับผู้สูงอายุ ' + ORG_NAME,
+          start_url: '.',
+          display: 'standalone',
+          background_color: '#f0fdfa',
+          theme_color: '#0d9488',
+          icons: [{ src: iconUrl, sizes: '192x192', type: 'image/svg+xml' }]
+        };
+        const manifestBlob = new Blob([JSON.stringify(manifestObj)], { type: 'application/manifest+json' });
+        const manifestLink = document.getElementById('dynamic-manifest');
+        if (manifestLink) manifestLink.href = URL.createObjectURL(manifestBlob);
+      } catch (e) {
+        // ข้ามหากเบราว์เซอร์ไม่รองรับ Blob URL ในส่วน Manifest
+      }
+    }
+
+    /**
+     * โหลดข้อมูลผู้ป่วยจาก LocalStorage
+     */
+    function loadAppState() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          appState = {
+            userId: parsed.userId || generateUniqueId('USER'),
+            profile: {
+              name: parsed.profile?.name || '',
+              gender: parsed.profile?.gender || 'female',
+              age: parsed.profile?.age ?? '',
+              disease: parsed.profile?.disease || 'โรคความดันโลหิตสูง'
+            },
+            bpRecords: Array.isArray(parsed.bpRecords) ? parsed.bpRecords : [],
+            appointments: Array.isArray(parsed.appointments) ? parsed.appointments : [],
+            medications: Array.isArray(parsed.medications) ? parsed.medications : []
+          };
+          // หากเคยมีสื่อความรู้เก็บอยู่ในโครงสร้างเดิม ให้นำมาโอนเข้าส่วนกลางครั้งแรก
+          if (Array.isArray(parsed.healthLinks) && parsed.healthLinks.length > 0 && !localStorage.getItem(GLOBAL_HEALTH_STORAGE_KEY)) {
+            const migrated = parsed.healthLinks.map(item => ({
+              ...item,
+              category: normalizeHealthCategory(item.category)
+            }));
+            localStorage.setItem(GLOBAL_HEALTH_STORAGE_KEY, JSON.stringify(migrated));
+          }
+        } else {
+          appState.userId = generateUniqueId('USER');
+          saveLocalState();
+        }
+      } catch (err) {
+        appState.userId = generateUniqueId('USER');
+      }
+    }
+
+    function normalizeHealthCategory(cat) {
+      return cat === 'คลิปวิดีโอ' ? 'คลิปวิดีโอ' : 'ความรู้สุขภาพ';
+    }
+
+    function loadGlobalHealthLinksLocal() {
+      try {
+        const raw = localStorage.getItem(GLOBAL_HEALTH_STORAGE_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (Array.isArray(parsed)) {
+            globalHealthLinks = parsed.map(item => ({
+              ...item,
+              category: normalizeHealthCategory(item.category)
+            }));
+            return;
+          }
+        }
+      } catch (e) {
+        // ใช้ค่าว่างหากอ่านไม่ได้
+      }
+      globalHealthLinks = [];
+    }
+
+    function saveGlobalHealthLinksLocal() {
+      try {
+        localStorage.setItem(GLOBAL_HEALTH_STORAGE_KEY, JSON.stringify(globalHealthLinks));
+      } catch (e) {
+        // ข้ามหากบันทึกในเครื่องไม่ได้
+      }
+    }
+
+    function loadLocalAdminSettings() {
+      try {
+        const raw = localStorage.getItem(ADMIN_LOCAL_SETTINGS_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          adminLocalSettings = {
+            passcode: parsed.passcode || DEFAULT_ADMIN_PASSCODE,
+            ocrApiKey: parsed.ocrApiKey || ''
+          };
+        }
+      } catch (e) {
+        adminLocalSettings = { passcode: DEFAULT_ADMIN_PASSCODE, ocrApiKey: '' };
+      }
+    }
+
+    function saveLocalAdminSettings() {
+      try {
+        localStorage.setItem(ADMIN_LOCAL_SETTINGS_KEY, JSON.stringify(adminLocalSettings));
+      } catch (e) {
+        // ข้ามหากบันทึกในเครื่องไม่ได้
+      }
+    }
+
+    /**
+     * ดึงรายการสาระสุขภาพส่วนกลางจาก Google Sheets (เมื่อใช้งานบน Google Apps Script)
+     */
+    function fetchPublicHealthLinksFromServer() {
+      if (typeof google !== 'undefined' && google.script && google.script.run) {
+        google.script.run
+          .withSuccessHandler((items) => {
+            if (Array.isArray(items)) {
+              globalHealthLinks = items.map(item => ({
+                ...item,
+                category: normalizeHealthCategory(item.category)
+              }));
+              saveGlobalHealthLinksLocal();
+              renderHealthTab();
+              if (isAdminLoggedIn) {
+                renderAdminHealthList();
+              }
+            }
+          })
+          .getPublicHealthLinks();
+      }
+    }
+
+    /**
+     * บันทึกข้อมูลลง LocalStorage และสั่งซิงค์ไปยัง Google Sheets อัตโนมัติ (เมื่อรันบน Google Apps Script)
+     */
+    function persistData(syncCloud = true) {
+      saveLocalState();
+      if (syncCloud) {
+        triggerCloudSync(false);
+      }
+    }
+
+    function saveLocalState() {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(appState));
+      } catch (err) {
+        // กรณีพื้นที่เก็บข้อมูลเต็มจากรูปภาพขนาดใหญ่ แจ้งเตือนผู้ใช้
+        Swal.fire({
+          icon: 'warning',
+          title: 'พื้นที่จัดเก็บในเครื่องใกล้เต็ม',
+          text: 'กรุณาลบรูปภาพเก่าบางรายการ หรือกดสำรองข้อมูล (Export) เก็บไว้ครับ',
+          confirmButtonColor: '#0d9488',
+          confirmButtonText: 'รับทราบ'
+        });
+      }
+    }
+
+    /**
+     * ดึง Gemini API Key จาก Script Properties (ถ้ามีตั้งค่าไว้ใน Google Apps Script)
+     */
+    function fetchServerGeminiKeyIfAvailable() {
+      if (typeof google !== 'undefined' && google.script && google.script.run) {
+        google.script.run
+          .withSuccessHandler((key) => {
+            if (key) serverGeminiKey = key;
+          })
+          .getServerGeminiKey();
+      }
+    }
+
+    /**
+     * ซิงค์ข้อมูลทั้งหมดไปยัง Code.gs -> Google Sheets อัตโนมัติ
+     */
+    function triggerCloudSync(showPopup = false) {
+      const dot = document.getElementById('syncStatusDot');
+      const text = document.getElementById('syncStatusText');
+
+      if (typeof google === 'undefined' || !google.script || !google.script.run) {
+        if (dot) dot.className = 'w-2 h-2 rounded-full bg-emerald-300';
+        if (text) text.textContent = 'บันทึกในเครื่องแล้ว';
+        if (showPopup) {
+          Swal.fire({
+            icon: 'info',
+            title: 'โหมดทดลองใช้งานบนเว็บ',
+            text: 'ข้อมูลถูกบันทึกไว้ในเครื่องเรียบร้อยแล้ว เมื่อนำไปติดตั้งบน Google Apps Script ระบบจะซิงค์ลง Google Sheets ให้อัตโนมัติครับ',
+            confirmButtonColor: '#0d9488',
+            confirmButtonText: 'ตกลง'
+          });
+        }
+        return;
+      }
+
+      if (dot) dot.className = 'w-2 h-2 rounded-full bg-amber-300 animate-pulse';
+      if (text) text.textContent = 'กำลังซิงค์ลง Google Sheets...';
+
+      // ส่งข้อมูลโดยลดขนาด payload (ไม่ส่ง base64 รูปภาพขนาดใหญ่ไปในเซลล์ Sheets แต่ระบุสถานะว่ามีรูป)
+      const cloudPayload = {
+        userId: appState.userId,
+        profile: {
+          name: appState.profile.name,
+          gender: appState.profile.gender,
+          age: appState.profile.age,
+          disease: appState.profile.disease
+        },
+        bpRecords: appState.bpRecords.map(r => ({ ...r, image: r.image ? 'YES' : '' })),
+        appointments: appState.appointments.map(a => ({ ...a, image: a.image ? 'YES' : '' })),
+        medications: appState.medications.map(m => ({ ...m, image: m.image ? 'YES' : '' }))
+      };
+
+      google.script.run
+        .withSuccessHandler((res) => {
+          if (res && res.success) {
+            if (dot) dot.className = 'w-2 h-2 rounded-full bg-emerald-300';
+            if (text) text.textContent = 'ซิงค์ Google Sheets ล่าสุดแล้ว';
+            if (showPopup) {
+              Swal.fire({
+                icon: 'success',
+                title: 'ซิงค์ข้อมูลสำเร็จ!',
+                text: 'อัปเดตข้อมูลลง Google Sheets ทั้ง 4 แผ่นงานเรียบร้อยแล้วครับ',
+                confirmButtonColor: '#0d9488',
+                confirmButtonText: 'ตกลง'
+              });
+            }
+          } else {
+            if (dot) dot.className = 'w-2 h-2 rounded-full bg-rose-300';
+            if (text) text.textContent = 'ซิงค์ไม่สำเร็จ (เก็บในเครื่องแล้ว)';
+            if (showPopup) {
+              Swal.fire({
+                icon: 'error',
+                title: 'ไม่สามารถซิงค์ได้',
+                text: (res && res.error) ? res.error : 'กรุณาลองใหม่อีกครั้งครับ',
+                confirmButtonColor: '#0d9488',
+                confirmButtonText: 'ตกลง'
+              });
+            }
+          }
+        })
+        .withFailureHandler((err) => {
+          if (dot) dot.className = 'w-2 h-2 rounded-full bg-rose-300';
+          if (text) text.textContent = 'ออฟไลน์ (เก็บข้อมูลในเครื่องแล้ว)';
+          if (showPopup) {
+            Swal.fire({
+              icon: 'warning',
+              title: 'การเชื่อมต่อขัดข้อง',
+              text: 'ข้อมูลยังปลอดภัยอยู่ในเครื่องของท่านครับ: ' + (err.message || ''),
+              confirmButtonColor: '#0d9488',
+              confirmButtonText: 'ตกลง'
+            });
+          }
+        })
+        .syncAllUserData(cloudPayload);
+    }
+
+    // =========================================================================
+    // 3. รูปโปรไฟล์ 3D SVG อัจฉริยะ (กรอบวงกลมสีทอง พื้นหลังสีม่วง เปลี่ยนตามเพศและอายุ)
+    // =========================================================================
+    function generateDynamic3DAvatarSvg(gender, ageVal, uidPrefix = 'av') {
+      const ageNum = parseInt(ageVal, 10);
+      const isSenior = !isNaN(ageNum) && ageNum >= 60;
+      const g = gender || 'female';
+
+      // สีผมเปลี่ยนเป็นสีเงินเงางามเมื่ออายุ 60 ปีขึ้นไป
+      const hairDarkTop = isSenior ? '#f8fafc' : '#2e2522';
+      const hairDarkMid = isSenior ? '#cbd5e1' : '#1f1816';
+      const hairDarkDeep = isSenior ? '#94a3b8' : '#120d0c';
+
+      // สีสูทและรายละเอียดการแต่งกาย
+      let characterMarkup = '';
+
+      if (g === 'male') {
+        // ===== ผู้ชาย: อายุ < 60 ใส่สูทผูกเนคไท | อายุ >= 60 ผมสีเงิน สวมแว่นตา ใส่สูทผูกเนคไท =====
+        characterMarkup = `
+          <!-- ไหล่และชุดสูทสีกรมท่า 3D -->
+          <path d="M22 115 C24 88 42 79 60 79 C78 79 96 88 98 115 Z" fill="url(#${uidPrefix}-suitMale)"/>
+          <!-- เสื้อเชิ้ตขาวด้านใน -->
+          <polygon points="48,79 60,104 72,79" fill="#ffffff"/>
+          <!-- ปกเสื้อเชิ้ต -->
+          <polygon points="48,79 56,90 60,84" fill="#e2e8f0"/>
+          <polygon points="72,79 64,90 60,84" fill="#e2e8f0"/>
+          <!-- เนคไท 3D -->
+          <polygon points="57,85 63,85 62,91 58,91" fill="#dc2626"/>
+          <polygon points="58,91 62,91 65,112 60,116 55,112" fill="url(#${uidPrefix}-tie)"/>
+          <!-- ปกสูท -->
+          <path d="M47 79 L56 105 L43 96 Z" fill="#1e3a8a"/>
+          <path d="M73 79 L64 105 L77 96 Z" fill="#1e3a8a"/>
+
+          <!-- ลำคอ -->
+          <rect x="52" y="68" width="16" height="15" rx="7" fill="url(#${uidPrefix}-neck)"/>
+
+          <!-- ใบหู -->
+          <ellipse cx="38" cy="54" rx="4.8" ry="6.5" fill="#f3b892"/>
+          <ellipse cx="82" cy="54" rx="4.8" ry="6.5" fill="#f3b892"/>
+
+          <!-- ใบหน้า 3D -->
+          <rect x="40" y="30" width="40" height="44" rx="19" fill="url(#${uidPrefix}-skin)"/>
+
+          <!-- ทรงผมชายเรียบร้อย (สีเข้ม หรือ สีเงินเมื่ออายุ 60+) -->
+          <path d="M38 48 C37 31 46 21 60 21 C74 21 83 30 82 48 C80 39 74 35 67 34 C59 33 50 37 44 37 C41 37 39 42 38 48 Z" fill="url(#${uidPrefix}-hair)"/>
+          <path d="M46 25 C54 21 68 22 76 28" stroke="${isSenior ? '#ffffff' : '#574a45'}" stroke-width="2.2" stroke-linecap="round" fill="none" opacity="0.6"/>
+
+          <!-- คิ้ว -->
+          <path d="M47 45 Q51.5 42.5 55.5 44.5" stroke="${isSenior ? '#94a3b8' : '#2c221e'}" stroke-width="2.2" stroke-linecap="round" fill="none"/>
+          <path d="M64.5 44.5 Q68.5 42.5 73 45" stroke="${isSenior ? '#94a3b8' : '#2c221e'}" stroke-width="2.2" stroke-linecap="round" fill="none"/>
+
+          <!-- ดวงตา 3D มีประกาย -->
+          <circle cx="51.5" cy="51.5" r="3.1" fill="#1e1b18"/>
+          <circle cx="52.6" cy="50.4" r="1.1" fill="#ffffff"/>
+          <circle cx="68.5" cy="51.5" r="3.1" fill="#1e1b18"/>
+          <circle cx="69.6" cy="50.4" r="1.1" fill="#ffffff"/>
+
+          <!-- แก้มระเรื่อและจมูก -->
+          <ellipse cx="46" cy="57.5" rx="4.2" ry="2.2" fill="#f472b6" opacity="0.28"/>
+          <ellipse cx="74" cy="57.5" rx="4.2" ry="2.2" fill="#f472b6" opacity="0.28"/>
+          <path d="M60 51.5 Q62 56.5 59.5 58" stroke="#d99770" stroke-width="1.6" stroke-linecap="round" fill="none"/>
+
+          <!-- รอยยิ้มอบอุ่น -->
+          <path d="M53.5 63 Q60 68.5 66.5 63" stroke="#9a4e3a" stroke-width="2.3" stroke-linecap="round" fill="none"/>
+          ${isSenior ? `
+            <!-- แว่นตาผู้สูงอายุแบบเงา 3D -->
+            <g>
+              <rect x="43.5" y="46.5" width="15" height="10.5" rx="4.5" fill="#ffffff" fill-opacity="0.28" stroke="#475569" stroke-width="2.2"/>
+              <rect x="61.5" y="46.5" width="15" height="10.5" rx="4.5" fill="#ffffff" fill-opacity="0.28" stroke="#475569" stroke-width="2.2"/>
+              <line x1="58.5" y1="51.5" x2="61.5" y2="51.5" stroke="#475569" stroke-width="2.2"/>
+              <line x1="40" y1="50" x2="43.5" y2="51" stroke="#475569" stroke-width="1.8"/>
+              <line x1="76.5" y1="51" x2="80" y2="50" stroke="#475569" stroke-width="1.8"/>
+              <line x1="46.5" y1="49" x2="50" y2="54" stroke="#ffffff" stroke-width="1.5" opacity="0.7" stroke-linecap="round"/>
+              <line x1="64.5" y1="49" x2="68" y2="54" stroke="#ffffff" stroke-width="1.5" opacity="0.7" stroke-linecap="round"/>
+            </g>
+          ` : ''}
+        `;
+      } else if (g === 'female') {
+        // ===== ผู้หญิง: ทรงผมแสกข้างเรียบหรู ไม่มีจุกด้านบน ใส่สูทติดโบว์ขาว | อายุ >= 60 ผมสีเงิน สวมแว่นตา =====
+        characterMarkup = `
+          <!-- ผมด้านหลังประบ่าทรงเรียบหรู (ไม่มีจุกด้านบน) -->
+          <path d="M35 45 C32 60 33 75 37 83 C46 86 74 86 83 83 C87 75 88 60 85 45 C83 28 73 21 60 21 C47 21 37 28 35 45 Z" fill="url(#${uidPrefix}-hair)"/>
+
+          <!-- ชุดสูทผู้หญิงสุภาพเรียบหรูสีกรมท่าอมม่วง 3D -->
+          <path d="M23 115 C25 89 42 80 60 80 C78 80 95 89 97 115 Z" fill="url(#${uidPrefix}-suitFemale)"/>
+          <!-- เสื้อตัวในสีขาวสะอาด -->
+          <path d="M49 80 Q60 98 71 80 Z" fill="#ffffff"/>
+          <!-- ปกสูทผู้หญิง -->
+          <path d="M48 80 L55 103 L42 96 Z" fill="#312e81"/>
+          <path d="M72 80 L65 103 L78 96 Z" fill="#312e81"/>
+
+          <!-- โบว์สีขาวเรียบหรูติดคอเสื้อ -->
+          <g filter="url(#${uidPrefix}-softShadow)">
+            <path d="M60 87 L50 82 C48 85 48 90 50 93 Z" fill="#ffffff" stroke="#e2e8f0" stroke-width="0.8"/>
+            <path d="M60 87 L70 82 C72 85 72 90 70 93 Z" fill="#ffffff" stroke="#e2e8f0" stroke-width="0.8"/>
+            <path d="M58 89 L53 99 L57 98 L60 90 Z" fill="#f8fafc"/>
+            <path d="M62 89 L67 99 L63 98 L60 90 Z" fill="#f8fafc"/>
+            <circle cx="60" cy="87.5" r="3" fill="#ffffff" stroke="#cbd5e1" stroke-width="0.8"/>
+          </g>
+
+          <!-- ลำคอ -->
+          <rect x="53" y="68" width="14" height="14" rx="6" fill="url(#${uidPrefix}-neck)"/>
+
+          <!-- ใบหูพร้อมต่างหูมุกเล็กๆ -->
+          <ellipse cx="39" cy="54" rx="4.2" ry="6" fill="#f6c3a4"/>
+          <ellipse cx="81" cy="54" rx="4.2" ry="6" fill="#f6c3a4"/>
+          <circle cx="39.5" cy="59.5" r="2" fill="#fef9c3"/>
+          <circle cx="80.5" cy="59.5" r="2" fill="#fef9c3"/>
+
+          <!-- ใบหน้า 3D เรียวละมุน -->
+          <rect x="41" y="31" width="38" height="42" rx="18.5" fill="url(#${uidPrefix}-skin)"/>
+
+          <!-- ทรงผมแสกข้างเรียบหรู ไม่มีจุกด้านบน (แบ่งแสกด้านซ้าย โค้งรับกรอบหน้า) -->
+          <path d="M39 51 C38 34 45 22 60 22 C75 22 82 34 81 51 C79 42 74 35 66 32 C61 30 57 32 52 36 C46 40 41 44 39 51 Z" fill="url(#${uidPrefix}-hair)"/>
+          <!-- เส้นแสกข้างและเงาผม 3D -->
+          <path d="M52 24 C48 28 45 34 42 40" stroke="${isSenior ? '#ffffff' : '#6b5a53'}" stroke-width="1.8" stroke-linecap="round" fill="none" opacity="0.65"/>
+          <path d="M56 24 C67 25 75 31 79 42" stroke="${isSenior ? '#ffffff' : '#52433d'}" stroke-width="2" stroke-linecap="round" fill="none" opacity="0.55"/>
+
+          <!-- คิ้วเรียวสวย -->
+          <path d="M47 45.5 Q51.5 43 55.5 45" stroke="${isSenior ? '#94a3b8' : '#3a2c26'}" stroke-width="1.9" stroke-linecap="round" fill="none"/>
+          <path d="M64.5 45 Q68.5 43 73 45.5" stroke="${isSenior ? '#94a3b8' : '#3a2c26'}" stroke-width="1.9" stroke-linecap="round" fill="none"/>
+
+          <!-- ดวงตากลมโตมีขนตาและประกาย 3D -->
+          <circle cx="51.5" cy="51.5" r="3.1" fill="#1e1b18"/>
+          <circle cx="52.6" cy="50.4" r="1.15" fill="#ffffff"/>
+          <circle cx="68.5" cy="51.5" r="3.1" fill="#1e1b18"/>
+          <circle cx="69.6" cy="50.4" r="1.15" fill="#ffffff"/>
+
+          <!-- พวงแก้มชมพูอ่อนและจมูก -->
+          <ellipse cx="46" cy="57.5" rx="4.5" ry="2.4" fill="#fb7185" opacity="0.34"/>
+          <ellipse cx="74" cy="57.5" rx="4.5" ry="2.4" fill="#fb7185" opacity="0.34"/>
+          <path d="M60 52 Q61.5 56 59.5 57.5" stroke="#df9e7a" stroke-width="1.5" stroke-linecap="round" fill="none"/>
+
+          <!-- รอยยิ้มอ่อนโยน -->
+          <path d="M54 62.5 Q60 67.8 66 62.5" stroke="#be4b5f" stroke-width="2.3" stroke-linecap="round" fill="none"/>
+          ${isSenior ? `
+            <!-- แว่นตาผู้สูงอายุหญิงแบบโค้งมนเงา 3D -->
+            <g>
+              <rect x="43.5" y="46.5" width="15" height="10.8" rx="5.2" fill="#ffffff" fill-opacity="0.3" stroke="#b45309" stroke-width="2.1"/>
+              <rect x="61.5" y="46.5" width="15" height="10.8" rx="5.2" fill="#ffffff" fill-opacity="0.3" stroke="#b45309" stroke-width="2.1"/>
+              <line x1="58.5" y1="51.5" x2="61.5" y2="51.5" stroke="#b45309" stroke-width="2"/>
+              <line x1="40.5" y1="50" x2="43.5" y2="51" stroke="#b45309" stroke-width="1.6"/>
+              <line x1="76.5" y1="51" x2="79.5" y2="50" stroke="#b45309" stroke-width="1.6"/>
+              <line x1="46.5" y1="49" x2="50" y2="54" stroke="#ffffff" stroke-width="1.5" opacity="0.75" stroke-linecap="round"/>
+              <line x1="64.5" y1="49" x2="68" y2="54" stroke="#ffffff" stroke-width="1.5" opacity="0.75" stroke-linecap="round"/>
+            </g>
+          ` : ''}
+        `;
+      } else {
+        // ===== ไม่ระบุเพศ: สไตล์ 3D สุภาพอบอุ่น (ปรับผมเงินและแว่นเมื่ออายุ 60+) =====
+        characterMarkup = `
+          <path d="M24 115 C26 89 42 80 60 80 C78 80 94 89 96 115 Z" fill="url(#${uidPrefix}-suitNeutral)"/>
+          <path d="M50 80 Q60 93 70 80 Z" fill="#ffffff"/>
+          <rect x="53" y="68" width="14" height="14" rx="6" fill="url(#${uidPrefix}-neck)"/>
+          <rect x="41" y="31" width="38" height="42" rx="18.5" fill="url(#${uidPrefix}-skin)"/>
+          <path d="M40 47 C39 30 48 22 60 22 C72 22 81 30 80 47 C76 37 68 34 60 34 C52 34 44 37 40 47 Z" fill="url(#${uidPrefix}-hair)"/>
+          <circle cx="51.5" cy="51.5" r="3" fill="#1e1b18"/>
+          <circle cx="52.5" cy="50.5" r="1" fill="#ffffff"/>
+          <circle cx="68.5" cy="51.5" r="3" fill="#1e1b18"/>
+          <circle cx="69.5" cy="50.5" r="1" fill="#ffffff"/>
+          <path d="M54 62.5 Q60 67.5 66 62.5" stroke="#9a4e3a" stroke-width="2.2" stroke-linecap="round" fill="none"/>
+          ${isSenior ? `
+            <rect x="44" y="46.5" width="14.5" height="10.5" rx="5" fill="#ffffff" fill-opacity="0.28" stroke="#475569" stroke-width="2"/>
+            <rect x="61.5" y="46.5" width="14.5" height="10.5" rx="5" fill="#ffffff" fill-opacity="0.28" stroke="#475569" stroke-width="2"/>
+            <line x1="58.5" y1="51.5" x2="61.5" y2="51.5" stroke="#475569" stroke-width="2"/>
+          ` : ''}
+        `;
+      }
+
+      return `
+        <svg viewBox="0 0 120 120" class="w-full h-full" xmlns="http://www.w3.org/2000/svg">
+          <defs>
+            <!-- กรอบวงกลมสีทอง 3D แวววาว -->
+            <linearGradient id="${uidPrefix}-goldRing" x1="0%" y1="0%" x2="100%" y2="100%">
+              <stop offset="0%" stop-color="#fef08a"/>
+              <stop offset="30%" stop-color="#f59e0b"/>
+              <stop offset="55%" stop-color="#fef9c3"/>
+              <stop offset="80%" stop-color="#b45309"/>
+              <stop offset="100%" stop-color="#facc15"/>
+            </linearGradient>
+
+            <!-- พื้นหลังสีม่วง 3D -->
+            <radialGradient id="${uidPrefix}-purpleBg" cx="35%" cy="28%" r="72%">
+              <stop offset="0%" stop-color="#c084fc"/>
+              <stop offset="48%" stop-color="#7e22ce"/>
+              <stop offset="100%" stop-color="#3b0764"/>
+            </radialGradient>
+
+            <!-- สีผิว 3D -->
+            <radialGradient id="${uidPrefix}-skin" cx="40%" cy="35%" r="65%">
+              <stop offset="0%" stop-color="#ffebd8"/>
+              <stop offset="65%" stop-color="#f7c8a5"/>
+              <stop offset="100%" stop-color="#e3a67d"/>
+            </radialGradient>
+            <linearGradient id="${uidPrefix}-neck" x1="0%" y1="0%" x2="0%" y2="100%">
+              <stop offset="0%" stop-color="#dfa27b"/>
+              <stop offset="100%" stop-color="#f5c3a0"/>
+            </linearGradient>
+
+            <!-- สีผม 3D (เปลี่ยนเป็นสีเงินอัตโนมัติเมื่ออายุ 60+) -->
+            <linearGradient id="${uidPrefix}-hair" x1="20%" y1="0%" x2="80%" y2="100%">
+              <stop offset="0%" stop-color="${hairDarkTop}"/>
+              <stop offset="55%" stop-color="${hairDarkMid}"/>
+              <stop offset="100%" stop-color="${hairDarkDeep}"/>
+            </linearGradient>
+
+            <!-- ชุดสูทและเนคไท 3D -->
+            <linearGradient id="${uidPrefix}-suitMale" x1="0%" y1="0%" x2="100%" y2="100%">
+              <stop offset="0%" stop-color="#334155"/>
+              <stop offset="55%" stop-color="#1e293b"/>
+              <stop offset="100%" stop-color="#0f172a"/>
+            </linearGradient>
+            <linearGradient id="${uidPrefix}-suitFemale" x1="0%" y1="0%" x2="100%" y2="100%">
+              <stop offset="0%" stop-color="#4338ca"/>
+              <stop offset="55%" stop-color="#312e81"/>
+              <stop offset="100%" stop-color="#1e1b4b"/>
+            </linearGradient>
+            <linearGradient id="${uidPrefix}-suitNeutral" x1="0%" y1="0%" x2="100%" y2="100%">
+              <stop offset="0%" stop-color="#0f766e"/>
+              <stop offset="100%" stop-color="#134e4a"/>
+            </linearGradient>
+            <linearGradient id="${uidPrefix}-tie" x1="0%" y1="0%" x2="0%" y2="100%">
+              <stop offset="0%" stop-color="#ef4444"/>
+              <stop offset="100%" stop-color="#991b1b"/>
+            </linearGradient>
+
+            <clipPath id="${uidPrefix}-circleClip">
+              <circle cx="60" cy="60" r="51"/>
+            </clipPath>
+
+            <filter id="${uidPrefix}-softShadow" x="-15%" y="-15%" width="130%" height="130%">
+              <feDropShadow dx="0" dy="1.5" stdDeviation="1.2" flood-color="#000000" flood-opacity="0.22"/>
+            </filter>
+          </defs>
+
+          <!-- ขอบวงกลมสีทอง 3D -->
+          <circle cx="60" cy="60" r="58" fill="url(#${uidPrefix}-goldRing)"/>
+          <circle cx="60" cy="60" r="53.5" fill="#78350f" opacity="0.35"/>
+
+          <!-- พื้นหลังสีม่วงภายในกรอบ -->
+          <circle cx="60" cy="60" r="51.5" fill="url(#${uidPrefix}-purpleBg)"/>
+          <!-- แสงสะท้อนมิติ 3D บนพื้นหลัง -->
+          <ellipse cx="42" cy="30" rx="22" ry="12" fill="#ffffff" opacity="0.16" transform="rotate(-20 42 30)"/>
+
+          <!-- ตัวการ์ตูนโปรไฟล์ 3D ตัดขอบให้อยู่ภายในวงกลม -->
+          <g clip-path="url(#${uidPrefix}-circleClip)">
+            ${characterMarkup}
+          </g>
+
+          <!-- แสงสะท้อนกระจกเบาๆ บริเวณขอบใน -->
+          <circle cx="60" cy="60" r="51.5" fill="none" stroke="#fef08a" stroke-width="1.2" opacity="0.75"/>
+        </svg>
+      `;
+    }
+
+    // =========================================================================
+    // 4. ระบบนำทาง (Tab Navigation & Modals)
+    // =========================================================================
+    function switchTab(tabName) {
+      currentTab = tabName;
+      document.querySelectorAll('.tab-section').forEach(el => el.classList.add('hidden'));
+      const target = document.getElementById('tab-' + tabName);
+      if (target) target.classList.remove('hidden');
+
+      document.querySelectorAll('.nav-btn').forEach(btn => {
+        btn.classList.remove('text-teal-600');
+        btn.classList.add('text-slate-400');
+      });
+      const activeBtn = document.getElementById('nav-' + tabName);
+      if (activeBtn) {
+        activeBtn.classList.remove('text-slate-400');
+        activeBtn.classList.add('text-teal-600');
+      }
+
+      if (tabName === 'history') {
+        renderHistoryAndChart();
+      }
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+
+    function openModal(id) {
+      document.getElementById(id).classList.remove('hidden');
+      document.body.classList.add('overflow-hidden');
+    }
+
+    function closeModal(id) {
+      document.getElementById(id).classList.add('hidden');
+      if (id === 'healthModal') {
+        verifiedHealthAddCode = '';
+      }
+      if (!isAdminLoggedIn) {
+        document.body.classList.remove('overflow-hidden');
+      }
+    }
+
+    function openImageLightbox(src, caption = 'ภาพขยาย') {
+      if (!src) return;
+      document.getElementById('lightboxImg').src = src;
+      document.getElementById('lightboxCaption').textContent = caption;
+      openModal('imageLightbox');
+    }
+
+    // =========================================================================
+    // 5. จัดการข้อมูลส่วนตัวและรูปโปรไฟล์อัจฉริยะ (Profile & Backup)
+    // =========================================================================
+    function openProfileModal() {
+      const p = appState.profile;
+      document.getElementById('profName').value = p.name || '';
+      document.getElementById('profGender').value = p.gender || 'female';
+      document.getElementById('profAge').value = p.age !== undefined && p.age !== null ? p.age : '';
+      document.getElementById('profDisease').value = p.disease || 'โรคความดันโลหิตสูง';
+      updateProfileAvatarPreview();
+      openModal('profileModal');
+    }
+
+    function updateProfileAvatarPreview() {
+      const gender = document.getElementById('profGender').value;
+      const ageVal = document.getElementById('profAge').value;
+      const ageNum = parseInt(ageVal, 10);
+      const isSenior = !isNaN(ageNum) && ageNum >= 60;
+
+      document.getElementById('profilePreviewAvatar').innerHTML =
+        generateDynamic3DAvatarSvg(gender, ageVal, 'prev');
+
+      const hintEl = document.getElementById('profileAvatarHint');
+      if (hintEl) {
+        if (gender === 'male') {
+          hintEl.textContent = isSenior ? 'ผู้สูงอายุชาย (60 ปีขึ้นไป)' : 'ผู้ชาย';
+        } else if (gender === 'female') {
+          hintEl.textContent = isSenior ? 'ผู้สูงอายุหญิง (60 ปีขึ้นไป)' : 'ผู้หญิง';
+        } else {
+          hintEl.textContent = isSenior ? 'ผู้สูงอายุ (60 ปีขึ้นไป)' : 'ไม่ระบุเพศ';
+        }
+      }
+    }
+
+    function handleSaveProfile(e) {
+      e.preventDefault();
+      appState.profile = {
+        name: document.getElementById('profName').value.trim(),
+        gender: document.getElementById('profGender').value,
+        age: document.getElementById('profAge').value.trim(),
+        disease: document.getElementById('profDisease').value.trim() || 'โรคความดันโลหิตสูง'
+      };
+      persistData(true);
+      renderHeader();
+      closeModal('profileModal');
+
+      Swal.fire({
+        icon: 'success',
+        title: 'บันทึกข้อมูลส่วนตัวแล้ว!',
+        text: 'อัปเดตข้อมูลและรูปโปรไฟล์เรียบร้อยครับ',
+        confirmButtonColor: '#0d9488',
+        confirmButtonText: 'ตกลง'
+      });
+    }
+
+    function exportBackupJson() {
+      try {
+        const exportObj = {
+          appName: 'สมุดบันทึกความดันโลหิต',
+          organization: ORG_NAME,
+          exportedAt: new Date().toISOString(),
+          data: appState
+        };
+        const jsonStr = JSON.stringify(exportObj, null, 2);
+        const blob = new Blob([jsonStr], { type: 'application/json;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        const dateTag = getTodayDateStr();
+        a.href = url;
+        a.download = `สำรองข้อมูลความดัน_${dateTag}.json`;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+
+        Swal.fire({
+          icon: 'success',
+          title: 'สำรองข้อมูลสำเร็จ!',
+          text: 'ดาวน์โหลดไฟล์สำรอง (.json) เรียบร้อยแล้ว ท่านสามารถเก็บไฟล์นี้ไว้ใช้กู้คืนเมื่อเปลี่ยนมือถือเครื่องใหม่ครับ',
+          confirmButtonColor: '#0d9488',
+          confirmButtonText: 'ตกลง'
+        });
+      } catch (err) {
+        Swal.fire({
+          icon: 'error',
+          title: 'สำรองข้อมูลไม่สำเร็จ',
+          text: err.message || 'กรุณาลองใหม่อีกครั้ง',
+          confirmButtonColor: '#0d9488',
+          confirmButtonText: 'ตกลง'
+        });
+      }
+    }
+
+    function importBackupJson(event) {
+      const file = event.target.files[0];
+      event.target.value = '';
+      if (!file) return;
+
+      const reader = new FileReader();
+      reader.onload = function(e) {
+        try {
+          const parsed = JSON.parse(e.target.result);
+          const imported = parsed.data ? parsed.data : parsed;
+          if (!imported || (!Array.isArray(imported.bpRecords) && !imported.profile)) {
+            throw new Error('รูปแบบไฟล์สำรองข้อมูลไม่ถูกต้อง');
+          }
+
+          Swal.fire({
+            icon: 'question',
+            title: 'ยืนยันการกู้คืนข้อมูล?',
+            html: `พบข้อมูลบันทึกความดัน <b>${(imported.bpRecords || []).length}</b> รายการ<br>นัดแพทย์ <b>${(imported.appointments || []).length}</b> รายการ และยาประจำ <b>${(imported.medications || []).length}</b> รายการ<br><span style="color:#dc2626;font-size:0.95rem;">ข้อมูลปัจจุบันในเครื่องจะถูกแทนที่ด้วยไฟล์นี้</span>`,
+            showCancelButton: true,
+            confirmButtonColor: '#0d9488',
+            cancelButtonColor: '#64748b',
+            confirmButtonText: 'ยืนยันกู้คืนข้อมูล',
+            cancelButtonText: 'ยกเลิก'
+          }).then((result) => {
+            if (result.isConfirmed) {
+              appState = {
+                userId: imported.userId || appState.userId || generateUniqueId('USER'),
+                profile: {
+                  name: imported.profile?.name || '',
+                  gender: imported.profile?.gender || 'female',
+                  age: imported.profile?.age ?? '',
+                  disease: imported.profile?.disease || 'โรคความดันโลหิตสูง'
+                },
+                bpRecords: Array.isArray(imported.bpRecords) ? imported.bpRecords : [],
+                appointments: Array.isArray(imported.appointments) ? imported.appointments : [],
+                medications: Array.isArray(imported.medications) ? imported.medications : []
+              };
+              persistData(true);
+              renderAll();
+              closeModal('profileModal');
+
+              Swal.fire({
+                icon: 'success',
+                title: 'กู้คืนข้อมูลสำเร็จ!',
+                text: 'นำเข้าข้อมูลทั้งหมดกลับมาเรียบร้อยแล้วครับ',
+                confirmButtonColor: '#0d9488',
+                confirmButtonText: 'ตกลง'
+              });
+            }
+          });
+        } catch (err) {
+          Swal.fire({
+            icon: 'error',
+            title: 'ไม่สามารถกู้คืนไฟล์ได้',
+            text: 'กรุณาเลือกไฟล์สำรอง .json ที่ส่งออกจากแอปนี้เท่านั้นครับ',
+            confirmButtonColor: '#0d9488',
+            confirmButtonText: 'ตกลง'
+          });
+        }
+      };
+      reader.readAsText(file);
+    }
+
+    // =========================================================================
+    // 6. การบันทึกค่าความดันโลหิต + AI OCR ด้วย Gemini API
+    // =========================================================================
+    function buildBpQuickTags() {
+      const container = document.getElementById('bpQuickTagsContainer');
+      container.innerHTML = BP_QUICK_TAGS.map(tag => `
+        <button type="button" data-tag="${tag}" onclick="toggleBpTag('${tag}')"
+          class="bp-tag-btn text-sm font-semibold px-3.5 py-2 rounded-2xl border-2 border-teal-200 bg-teal-50/60 text-teal-800 transition active:scale-95">
+          ${tag}
+        </button>
+      `).join('');
+    }
+
+    function toggleBpTag(tag) {
+      if (selectedBpTags.includes(tag)) {
+        selectedBpTags = selectedBpTags.filter(t => t !== tag);
+      } else {
+        selectedBpTags.push(tag);
+      }
+      refreshBpTagButtons();
+    }
+
+    function refreshBpTagButtons() {
+      document.querySelectorAll('.bp-tag-btn').forEach(btn => {
+        const tag = btn.getAttribute('data-tag');
+        if (selectedBpTags.includes(tag)) {
+          btn.className = 'bp-tag-btn text-sm font-bold px-3.5 py-2 rounded-2xl border-2 border-teal-600 bg-teal-600 text-white shadow-sm transition active:scale-95';
+        } else {
+          btn.className = 'bp-tag-btn text-sm font-semibold px-3.5 py-2 rounded-2xl border-2 border-teal-200 bg-teal-50/60 text-teal-800 transition active:scale-95';
+        }
+      });
+    }
+
+    function openBpModal(editId = null) {
+      document.getElementById('bpForm').reset();
+      document.getElementById('bpEditId').value = '';
+      document.getElementById('aiOcrLoading').classList.add('hidden');
+      selectedBpTags = [];
+      tempBpImage = '';
+      clearBpImage();
+
+      if (editId) {
+        const rec = appState.bpRecords.find(r => r.id === editId);
+        if (!rec) return;
+        document.getElementById('bpModalTitle').textContent = 'แก้ไขค่าความดันโลหิต';
+        document.getElementById('bpEditId').value = rec.id;
+        document.getElementById('bpSys').value = rec.sys;
+        document.getElementById('bpDia').value = rec.dia;
+        document.getElementById('bpPulse').value = rec.pulse;
+        document.getElementById('bpDate').value = rec.date;
+        document.getElementById('bpTime').value = rec.time;
+        document.getElementById('bpNote').value = rec.note || '';
+        selectedBpTags = Array.isArray(rec.tags) ? [...rec.tags] : [];
+        if (rec.image) {
+          tempBpImage = rec.image;
+          document.getElementById('bpImagePreview').src = rec.image;
+          document.getElementById('bpImagePreviewBox').classList.remove('hidden');
+        }
+      } else {
+        document.getElementById('bpModalTitle').textContent = 'บันทึกค่าความดันโลหิต';
+        document.getElementById('bpDate').value = getTodayDateStr();
+        document.getElementById('bpTime').value = getCurrentTimeStr();
+      }
+
+      refreshBpTagButtons();
+      openModal('bpModal');
+    }
+
+    function clearBpImage() {
+      tempBpImage = '';
+      document.getElementById('bpImagePreview').src = '';
+      document.getElementById('bpImagePreviewBox').classList.add('hidden');
+    }
+
+    /**
+     * ย่อขนาดรูปภาพผ่าน Canvas เพื่อให้จัดเก็บในเครื่องได้มากและส่งให้ AI อ่านได้รวดเร็ว
+     */
+    function compressImageFile(file, maxDim = 900, quality = 0.72) {
+      return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onerror = () => reject(new Error('ไม่สามารถอ่านไฟล์รูปภาพได้'));
+        reader.onload = (e) => {
+          const img = new Image();
+          img.onerror = () => reject(new Error('ไฟล์นี้ไม่ใช่รูปภาพที่รองรับ'));
+          img.onload = () => {
+            let width = img.width;
+            let height = img.height;
+            if (width > maxDim || height > maxDim) {
+              if (width > height) {
+                height = Math.round((height * maxDim) / width);
+                width = maxDim;
+              } else {
+                width = Math.round((width * maxDim) / height);
+                height = maxDim;
+              }
+            }
+            const canvas = document.createElement('canvas');
+            canvas.width = width;
+            canvas.height = height;
+            const ctx = canvas.getContext('2d');
+            ctx.drawImage(img, 0, 0, width, height);
+            const dataUrl = canvas.toDataURL('image/jpeg', quality);
+            resolve(dataUrl);
+          };
+          img.src = e.target.result;
+        };
+        reader.readAsDataURL(file);
+      });
+    }
+
+    /**
+     * จัดการเมื่อถ่ายรูปหรืออัปโหลดรูปหน้าจอเครื่องวัดความดัน -> ส่งอ่านด้วย Gemini API OCR
+     */
+    async function handleBpImageUpload(event) {
+      const file = event.target.files[0];
+      event.target.value = '';
+      if (!file) return;
+
+      const loadingEl = document.getElementById('aiOcrLoading');
+      loadingEl.classList.remove('hidden');
+
+      try {
+        // ย่อขนาดภาพสำหรับการส่งวิเคราะห์ AI และเก็บเป็นภาพประวัติ
+        const aiImageUrl = await compressImageFile(file, 900, 0.78);
+        const thumbImageUrl = await compressImageFile(file, 520, 0.62);
+        tempBpImage = thumbImageUrl;
+        document.getElementById('bpImagePreview').src = thumbImageUrl;
+        document.getElementById('bpImagePreviewBox').classList.remove('hidden');
+
+        const base64Data = aiImageUrl.split(',')[1];
+        const ocrResult = await callGeminiBpOcr(base64Data, 'image/jpeg');
+        loadingEl.classList.add('hidden');
+
+        if (ocrResult && ocrResult.sys && ocrResult.dia) {
+          const sysVal = Math.round(Number(ocrResult.sys));
+          const diaVal = Math.round(Number(ocrResult.dia));
+          const pulseVal = ocrResult.pulse ? Math.round(Number(ocrResult.pulse)) : 72;
+
+          document.getElementById('bpSys').value = sysVal;
+          document.getElementById('bpDia').value = diaVal;
+          document.getElementById('bpPulse').value = pulseVal;
+
+          const shouldAutoSave = document.getElementById('bpAutoSaveToggle').checked;
+          if (shouldAutoSave) {
+            const savedRecord = saveBpRecordData(true);
+            const statusInfo = getBpStatusInfo(savedRecord.sys, savedRecord.dia);
+
+            Swal.fire({
+              icon: 'success',
+              title: 'อ่านภาพและบันทึกสำเร็จ!',
+              html: `
+                <div class="bg-teal-50 rounded-2xl p-4 my-2 border border-teal-200">
+                  <p class="text-3xl font-bold text-teal-900">${savedRecord.sys} / ${savedRecord.dia} <span class="text-base font-medium">mmHg</span></p>
+                  <p class="text-lg font-semibold text-rose-700 mt-1">ชีพจร ${savedRecord.pulse} ครั้ง/นาที</p>
+                  <span class="inline-block mt-2 px-4 py-1 rounded-full text-sm font-bold ${statusInfo.badgeClass}">${statusInfo.label}</span>
+                </div>
+                <p class="text-sm text-slate-600">หากตัวเลขไม่ตรง สามารถกดปุ่ม <b>"แก้ไขตัวเลข"</b> ด้านล่างได้ทันทีครับ</p>
+              `,
+              showCancelButton: true,
+              confirmButtonColor: '#0d9488',
+              cancelButtonColor: '#f59e0b',
+              confirmButtonText: 'ถูกต้อง ปิดหน้าต่าง',
+              cancelButtonText: 'แก้ไขตัวเลข'
+            }).then((res) => {
+              if (res.dismiss === Swal.DismissReason.cancel) {
+                openBpModal(savedRecord.id);
+              }
+            });
+          } else {
+            Swal.fire({
+              icon: 'success',
+              title: 'อ่านตัวเลขสำเร็จ!',
+              html: `ตัวบน <b>${sysVal}</b> / ตัวล่าง <b>${diaVal}</b> / ชีพจร <b>${pulseVal}</b><br>กรุณาตรวจสอบและกดปุ่มบันทึกครับ`,
+              confirmButtonColor: '#0d9488',
+              confirmButtonText: 'ตกลง'
+            });
+          }
+        } else {
+          Swal.fire({
+            icon: 'warning',
+            title: 'ไม่สามารถอ่านตัวเลขได้ชัดเจน',
+            text: 'ระบบแนบรูปภาพไว้ให้แล้ว กรุณาพิมพ์ตัวเลข ตัวบน ตัวล่าง และชีพจรด้วยตนเองครับ',
+            confirmButtonColor: '#0d9488',
+            confirmButtonText: 'กรอกตัวเลขเอง'
+          });
+        }
+      } catch (err) {
+        loadingEl.classList.add('hidden');
+        Swal.fire({
+          icon: 'warning',
+          title: 'แนบรูปภาพเรียบร้อยแล้ว',
+          text: 'ไม่สามารถเชื่อมต่อ AI อ่านตัวเลขอัตโนมัติได้ในขณะนี้ กรุณาพิมพ์ตัวเลขด้วยตนเองครับ',
+          confirmButtonColor: '#0d9488',
+          confirmButtonText: 'ตกลง'
+        });
+      }
+    }
+
+    /**
+     * เชื่อมต่อ Gemini API (gemini-3-flash-preview) แบบมี Exponential Backoff เพื่ออ่านตัวเลขจากหน้าจอเครื่องวัดความดัน
+     */
+    async function callGeminiBpOcr(base64ImageData, mimeType) {
+      const apiKey = serverGeminiKey || adminLocalSettings.ocrApiKey || '';
+      const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3-flash-preview:generateContent?key=${apiKey}`;
+
+      const prompt = 'อ่านตัวเลขจากหน้าจอเครื่องวัดความดันโลหิตในรูปภาพนี้ โดยแยกเป็น sys (ความดันตัวบน Systolic), dia (ความดันตัวล่าง Diastolic) และ pulse (อัตราการเต้นของหัวใจ/ชีพจร) ตอบกลับเป็น JSON เท่านั้น หากไม่พบตัวเลขให้ส่งค่า 0';
+
+      const payload = {
+        contents: [
+          {
+            role: 'user',
+            parts: [
+              { text: prompt },
+              {
+                inlineData: {
+                  mimeType: mimeType,
+                  data: base64ImageData
+                }
+              }
+            ]
+          }
+        ],
+        generationConfig: {
+          responseMimeType: 'application/json',
+          responseSchema: {
+            type: 'OBJECT',
+            properties: {
+              sys: { type: 'NUMBER' },
+              dia: { type: 'NUMBER' },
+              pulse: { type: 'NUMBER' }
+            },
+            required: ['sys', 'dia', 'pulse']
+          }
+        }
+      };
+
+      // Exponential backoff (1s, 2s, 4s)
+      const delays = [1000, 2000, 4000];
+      let lastError = null;
+
+      for (let attempt = 0; attempt <= delays.length; attempt++) {
+        try {
+          const response = await fetch(apiUrl, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload)
+          });
+
+          if (!response.ok) {
+            throw new Error('HTTP ' + response.status);
+          }
+
+          const result = await response.json();
+          const rawText = result?.candidates?.[0]?.content?.parts?.[0]?.text;
+          if (!rawText) throw new Error('Empty AI response');
+
+          const parsed = JSON.parse(rawText);
+          if (parsed && parsed.sys > 40 && parsed.dia > 20) {
+            return parsed;
+          }
+          return null;
+        } catch (err) {
+          lastError = err;
+          if (attempt < delays.length) {
+            await new Promise(resolve => setTimeout(resolve, delays[attempt]));
+          }
+        }
+      }
+      throw lastError || new Error('OCR request failed');
+    }
+
+    /**
+     * บันทึกข้อมูลความดันจากฟอร์มลง State
+     */
+    function saveBpRecordData(isAutoSave = false) {
+      const editId = document.getElementById('bpEditId').value;
+      const record = {
+        id: editId || generateUniqueId('BP'),
+        sys: parseInt(document.getElementById('bpSys').value, 10),
+        dia: parseInt(document.getElementById('bpDia').value, 10),
+        pulse: parseInt(document.getElementById('bpPulse').value, 10),
+        date: document.getElementById('bpDate').value || getTodayDateStr(),
+        time: document.getElementById('bpTime').value || getCurrentTimeStr(),
+        tags: [...selectedBpTags],
+        note: document.getElementById('bpNote').value.trim(),
+        image: tempBpImage || ''
+      };
+
+      if (editId) {
+        const idx = appState.bpRecords.findIndex(r => r.id === editId);
+        if (idx !== -1) appState.bpRecords[idx] = record;
+      } else {
+        appState.bpRecords.unshift(record);
+      }
+
+      // เรียงลำดับตามวันเวลาจากล่าสุดไปเก่าสุด
+      sortBpRecords();
+      persistData(true);
+      renderAll();
+      closeModal('bpModal');
+      return record;
+    }
+
+    function handleSaveBp(e) {
+      e.preventDefault();
+      const editId = document.getElementById('bpEditId').value;
+      const saved = saveBpRecordData(false);
+      const statusInfo = getBpStatusInfo(saved.sys, saved.dia);
+
+      Swal.fire({
+        icon: 'success',
+        title: editId ? 'แก้ไขค่าความดันสำเร็จ!' : 'บันทึกค่าความดันสำเร็จ!',
+        html: `
+          <div class="bg-teal-50 rounded-2xl p-3.5 my-2 border border-teal-200">
+            <p class="text-3xl font-bold text-teal-900">${saved.sys} / ${saved.dia} <span class="text-base font-normal">mmHg</span></p>
+            <p class="text-base font-semibold text-rose-700 mt-1">ชีพจร ${saved.pulse} ครั้ง/นาที</p>
+            <span class="inline-block mt-2 px-4 py-1 rounded-full text-sm font-bold ${statusInfo.badgeClass}">${statusInfo.label}</span>
+          </div>
+        `,
+        confirmButtonColor: '#0d9488',
+        confirmButtonText: 'ตกลง'
+      });
+    }
+
+    function deleteBpRecord(id) {
+      Swal.fire({
+        icon: 'warning',
+        title: 'ยืนยันการลบข้อมูล?',
+        text: 'ต้องการลบรายการบันทึกความดันนี้ใช่หรือไม่ครับ',
+        showCancelButton: true,
+        confirmButtonColor: '#e11d48',
+        cancelButtonColor: '#64748b',
+        confirmButtonText: 'ลบรายการนี้',
+        cancelButtonText: 'ยกเลิก'
+      }).then((res) => {
+        if (res.isConfirmed) {
+          appState.bpRecords = appState.bpRecords.filter(r => r.id !== id);
+          persistData(true);
+          renderAll();
+          Swal.fire({
+            icon: 'success',
+            title: 'ลบข้อมูลเรียบร้อย!',
+            text: 'ลบรายการบันทึกความดันออกจากระบบแล้วครับ',
+            confirmButtonColor: '#0d9488',
+            confirmButtonText: 'ตกลง'
+          });
+        }
+      });
+    }
+
+    function sortBpRecords() {
+      appState.bpRecords.sort((a, b) => {
+        const dtA = `${a.date}T${a.time || '00:00'}`;
+        const dtB = `${b.date}T${b.time || '00:00'}`;
+        return dtB.localeCompare(dtA);
+      });
+    }
+
+    // =========================================================================
+    // 7. ระบบนัดหมายแพทย์และแบนเนอร์แจ้งเตือนล่วงหน้า (Appointments)
+    // =========================================================================
+    function openAppointmentModal(editId = null) {
+      document.getElementById('appointmentForm').reset();
+      document.getElementById('apptEditId').value = '';
+      clearGenericImage('appt');
+
+      if (editId) {
+        const appt = appState.appointments.find(a => a.id === editId);
+        if (!appt) return;
+        document.getElementById('apptModalTitle').textContent = 'แก้ไขนัดหมายแพทย์';
+        document.getElementById('apptEditId').value = appt.id;
+        document.getElementById('apptDate').value = appt.date || '';
+        document.getElementById('apptTime').value = appt.time || '08:30';
+        document.getElementById('apptLocation').value = appt.location || ORG_NAME;
+        document.getElementById('apptDoctor').value = appt.doctor || '';
+        document.getElementById('apptPrep').value = appt.preparation || '';
+        document.getElementById('apptRemindDays').value = String(appt.remindDays || 3);
+        if (appt.image) {
+          tempApptImage = appt.image;
+          document.getElementById('apptImagePreview').src = appt.image;
+          document.getElementById('apptImagePreviewBox').classList.remove('hidden');
+        }
+      } else {
+        document.getElementById('apptModalTitle').textContent = 'เพิ่มนัดหมายแพทย์';
+        document.getElementById('apptDate').value = getTodayDateStr();
+        document.getElementById('apptTime').value = '08:30';
+        document.getElementById('apptLocation').value = ORG_NAME;
+        document.getElementById('apptRemindDays').value = '3';
+      }
+
+      openModal('appointmentModal');
+    }
+
+    function appendApptPrep(text) {
+      const input = document.getElementById('apptPrep');
+      const current = input.value.trim();
+      if (!current) {
+        input.value = text;
+      } else if (!current.includes(text)) {
+        input.value = current + ', ' + text;
+      }
+    }
+
+    function handleSaveAppointment(e) {
+      e.preventDefault();
+      const editId = document.getElementById('apptEditId').value;
+      const appt = {
+        id: editId || generateUniqueId('APPT'),
+        date: document.getElementById('apptDate').value,
+        time: document.getElementById('apptTime').value || '08:30',
+        location: document.getElementById('apptLocation').value.trim() || ORG_NAME,
+        doctor: document.getElementById('apptDoctor').value.trim(),
+        preparation: document.getElementById('apptPrep').value.trim(),
+        remindDays: parseInt(document.getElementById('apptRemindDays').value, 10) || 3,
+        image: tempApptImage || ''
+      };
+
+      if (editId) {
+        const idx = appState.appointments.findIndex(a => a.id === editId);
+        if (idx !== -1) appState.appointments[idx] = appt;
+      } else {
+        appState.appointments.push(appt);
+      }
+
+      appState.appointments.sort((a, b) => `${a.date}T${a.time}`.localeCompare(`${b.date}T${b.time}`));
+      persistData(true);
+      renderAll();
+      closeModal('appointmentModal');
+
+      Swal.fire({
+        icon: 'success',
+        title: editId ? 'แก้ไขนัดหมายสำเร็จ!' : 'บันทึกนัดหมายสำเร็จ!',
+        text: `วันที่ ${formatThaiDate(appt.date)} เวลา ${appt.time} น.`,
+        confirmButtonColor: '#0d9488',
+        confirmButtonText: 'ตกลง'
+      });
+    }
+
+    function deleteAppointment(id) {
+      Swal.fire({
+        icon: 'warning',
+        title: 'ยืนยันการลบนัดหมาย?',
+        text: 'ต้องการลบรายการนัดหมายแพทย์นี้ใช่หรือไม่ครับ',
+        showCancelButton: true,
+        confirmButtonColor: '#e11d48',
+        cancelButtonColor: '#64748b',
+        confirmButtonText: 'ลบนัดหมาย',
+        cancelButtonText: 'ยกเลิก'
+      }).then((res) => {
+        if (res.isConfirmed) {
+          appState.appointments = appState.appointments.filter(a => a.id !== id);
+          persistData(true);
+          renderAll();
+          Swal.fire({
+            icon: 'success',
+            title: 'ลบนัดหมายเรียบร้อย!',
+            text: 'ลบรายการนัดหมายแพทย์ออกจากระบบแล้วครับ',
+            confirmButtonColor: '#0d9488',
+            confirmButtonText: 'ตกลง'
+          });
+        }
+      });
+    }
+
+    function updateAppointmentBanner() {
+      const banner = document.getElementById('appointmentBanner');
+      if (!banner) return;
+
+      const todayStart = new Date();
+      todayStart.setHours(0, 0, 0, 0);
+
+      const dueAppointments = appState.appointments
+        .map(a => {
+          if (!a.date) return null;
+          const [y, m, d] = a.date.split('-').map(Number);
+          const apptDateObj = new Date(y, m - 1, d);
+          const diffDays = Math.round((apptDateObj - todayStart) / (1000 * 60 * 60 * 24));
+          return { appt: a, diffDays };
+        })
+        .filter(item => item && item.diffDays >= 0 && item.diffDays <= (Number(item.appt.remindDays) || 1))
+        .sort((a, b) => a.diffDays - b.diffDays);
+
+      if (dueAppointments.length === 0) {
+        banner.classList.add('hidden');
+        return;
+      }
+
+      const nearest = dueAppointments[0];
+      const dayLabel = nearest.diffDays === 0 ? 'วันนี้!' : `อีก ${nearest.diffDays} วัน`;
+      document.getElementById('bannerTitle').textContent = `แจ้งเตือนนัดแพทย์ (${dayLabel})`;
+      document.getElementById('bannerSubtitle').textContent =
+        `${formatThaiDateShort(nearest.appt.date)} เวลา ${nearest.appt.time} น. • ${nearest.appt.location}`;
+      banner.classList.remove('hidden');
+    }
+
+    // =========================================================================
+    // 8. ระบบยาที่รับประทานประจำ และการแนบภาพทั่วไป (Medications & Images)
+    // =========================================================================
+    function openMedicationModal(editId = null) {
+      document.getElementById('medicationForm').reset();
+      document.getElementById('medEditId').value = '';
+      clearGenericImage('med');
+
+      if (editId) {
+        const med = appState.medications.find(m => m.id === editId);
+        if (!med) return;
+        document.getElementById('medModalTitle').textContent = 'แก้ไขรายการยาประจำ';
+        document.getElementById('medEditId').value = med.id;
+        document.getElementById('medName').value = med.name || '';
+        document.getElementById('medDosage').value = med.dosage || '';
+        document.getElementById('medNote').value = med.note || '';
+        if (med.image) {
+          tempMedImage = med.image;
+          document.getElementById('medImagePreview').src = med.image;
+          document.getElementById('medImagePreviewBox').classList.remove('hidden');
+        }
+      } else {
+        document.getElementById('medModalTitle').textContent = 'เพิ่มรายการยาประจำ';
+      }
+
+      openModal('medicationModal');
+    }
+
+    function setMedDosage(text) {
+      document.getElementById('medDosage').value = text;
+    }
+
+    function handleSaveMedication(e) {
+      e.preventDefault();
+      const editId = document.getElementById('medEditId').value;
+      const med = {
+        id: editId || generateUniqueId('MED'),
+        name: document.getElementById('medName').value.trim(),
+        dosage: document.getElementById('medDosage').value.trim(),
+        note: document.getElementById('medNote').value.trim(),
+        image: tempMedImage || ''
+      };
+
+      if (editId) {
+        const idx = appState.medications.findIndex(m => m.id === editId);
+        if (idx !== -1) appState.medications[idx] = med;
+      } else {
+        appState.medications.push(med);
+      }
+
+      persistData(true);
+      renderAll();
+      closeModal('medicationModal');
+
+      Swal.fire({
+        icon: 'success',
+        title: editId ? 'แก้ไขรายการยาสำเร็จ!' : 'เพิ่มรายการยาสำเร็จ!',
+        text: `${med.name} (${med.dosage})`,
+        confirmButtonColor: '#0d9488',
+        confirmButtonText: 'ตกลง'
+      });
+    }
+
+    function deleteMedication(id) {
+      Swal.fire({
+        icon: 'warning',
+        title: 'ยืนยันการลบรายการยา?',
+        text: 'ต้องการลบรายการยาประจำนี้ใช่หรือไม่ครับ',
+        showCancelButton: true,
+        confirmButtonColor: '#e11d48',
+        cancelButtonColor: '#64748b',
+        confirmButtonText: 'ลบรายการยา',
+        cancelButtonText: 'ยกเลิก'
+      }).then((res) => {
+        if (res.isConfirmed) {
+          appState.medications = appState.medications.filter(m => m.id !== id);
+          persistData(true);
+          renderAll();
+          Swal.fire({
+            icon: 'success',
+            title: 'ลบรายการยาเรียบร้อย!',
+            text: 'ลบรายการยาออกจากสมุดบันทึกแล้วครับ',
+            confirmButtonColor: '#0d9488',
+            confirmButtonText: 'ตกลง'
+          });
+        }
+      });
+    }
+
+    async function handleGenericImageUpload(event, type) {
+      const file = event.target.files[0];
+      event.target.value = '';
+      if (!file) return;
+
+      try {
+        const dataUrl = await compressImageFile(file, 640, 0.68);
+        if (type === 'appt') {
+          tempApptImage = dataUrl;
+          document.getElementById('apptImagePreview').src = dataUrl;
+          document.getElementById('apptImagePreviewBox').classList.remove('hidden');
+        } else if (type === 'med') {
+          tempMedImage = dataUrl;
+          document.getElementById('medImagePreview').src = dataUrl;
+          document.getElementById('medImagePreviewBox').classList.remove('hidden');
+        }
+      } catch (err) {
+        Swal.fire({
+          icon: 'error',
+          title: 'ไม่สามารถแนบรูปภาพได้',
+          text: err.message || 'กรุณาลองเลือกรูปใหม่อีกครั้งครับ',
+          confirmButtonColor: '#0d9488',
+          confirmButtonText: 'ตกลง'
+        });
+      }
+    }
+
+    function clearGenericImage(type) {
+      if (type === 'appt') {
+        tempApptImage = '';
+        document.getElementById('apptImagePreview').src = '';
+        document.getElementById('apptImagePreviewBox').classList.add('hidden');
+      } else if (type === 'med') {
+        tempMedImage = '';
+        document.getElementById('medImagePreview').src = '';
+        document.getElementById('medImagePreviewBox').classList.add('hidden');
+      }
+    }
+
+    /**
+     * ตรวจสอบรหัสเจ้าหน้าที่ก่อนเปิดฟอร์มเพิ่มสื่อความรู้ทุกครั้ง (รหัส: 0933268914)
+     */
+    function promptAddHealthLink() {
+      verifiedHealthAddCode = '';
+      Swal.fire({
+        title: 'ยืนยันรหัสเจ้าหน้าที่',
+        text: 'เฉพาะเจ้าหน้าที่ผู้ดูแลระบบเท่านั้น กรุณากรอกรหัสผ่านก่อนเพิ่มสื่อความรู้',
+        input: 'password',
+        inputPlaceholder: 'กรอกรหัสเจ้าหน้าที่',
+        inputAttributes: {
+          inputmode: 'numeric',
+          autocapitalize: 'off',
+          autocorrect: 'off',
+          autocomplete: 'off'
+        },
+        showCancelButton: true,
+        confirmButtonColor: '#0d9488',
+        cancelButtonColor: '#64748b',
+        confirmButtonText: 'ยืนยันรหัส',
+        cancelButtonText: 'ยกเลิก',
+        preConfirm: (code) => {
+          if (!code || !code.trim()) {
+            Swal.showValidationMessage('กรุณากรอกรหัสเจ้าหน้าที่ครับ');
+            return false;
+          }
+          return code.trim();
+        }
+      }).then((result) => {
+        if (!result.isConfirmed) return;
+        const enteredCode = result.value;
+
+        if (typeof google !== 'undefined' && google.script && google.script.run) {
+          Swal.fire({
+            title: 'กำลังตรวจสอบรหัส...',
+            allowOutsideClick: false,
+            didOpen: () => Swal.showLoading()
+          });
+          google.script.run
+            .withSuccessHandler((res) => {
+              Swal.close();
+              if (res && res.success) {
+                verifiedHealthAddCode = enteredCode;
+                openHealthModal(null, true);
+              } else {
+                Swal.fire({
+                  icon: 'error',
+                  title: 'รหัสเจ้าหน้าที่ไม่ถูกต้อง',
+                  text: 'ไม่สามารถเพิ่มสื่อความรู้ได้ กรุณาตรวจสอบรหัสอีกครั้งครับ',
+                  confirmButtonColor: '#0d9488',
+                  confirmButtonText: 'ตกลง'
+                });
+              }
+            })
+            .withFailureHandler(() => {
+              Swal.close();
+              Swal.fire({
+                icon: 'error',
+                title: 'เชื่อมต่อเซิร์ฟเวอร์ไม่สำเร็จ',
+                text: 'กรุณาลองใหม่อีกครั้งครับ',
+                confirmButtonColor: '#0d9488',
+                confirmButtonText: 'ตกลง'
+              });
+            })
+            .verifyHealthMediaCode(enteredCode);
+        } else {
+          if (enteredCode === HEALTH_MEDIA_STAFF_CODE) {
+            verifiedHealthAddCode = enteredCode;
+            openHealthModal(null, true);
+          } else {
+            Swal.fire({
+              icon: 'error',
+              title: 'รหัสเจ้าหน้าที่ไม่ถูกต้อง',
+              text: 'ไม่สามารถเพิ่มสื่อความรู้ได้ กรุณาตรวจสอบรหัสอีกครั้งครับ',
+              confirmButtonColor: '#0d9488',
+              confirmButtonText: 'ตกลง'
+            });
+          }
+        }
+      });
+    }
+
+    function openHealthModal(editId = null, isVerifiedForAdd = false) {
+      if (editId) {
+        if (!isAdminLoggedIn) return;
+      } else {
+        if (!isVerifiedForAdd || verifiedHealthAddCode !== HEALTH_MEDIA_STAFF_CODE) {
+          promptAddHealthLink();
+          return;
+        }
+      }
+
+      document.getElementById('healthForm').reset();
+      document.getElementById('healthEditId').value = '';
+
+      if (editId) {
+        const item = globalHealthLinks.find(h => h.id === editId);
+        if (!item) return;
+        document.getElementById('healthModalTitle').textContent = 'แก้ไขสื่อความรู้สุขภาพ';
+        document.getElementById('healthEditId').value = item.id;
+        document.getElementById('healthTitle').value = item.title || '';
+        document.getElementById('healthUrl').value = item.url || '';
+        document.getElementById('healthCategory').value = normalizeHealthCategory(item.category);
+        document.getElementById('healthDesc').value = item.description || '';
+      } else {
+        document.getElementById('healthModalTitle').textContent = 'เพิ่มสื่อความรู้สุขภาพ';
+        document.getElementById('healthCategory').value = 'ความรู้สุขภาพ';
+      }
+
+      openModal('healthModal');
+    }
+
+    function normalizeSafeUrl(rawUrl) {
+      let trimmed = String(rawUrl || '').trim();
+      if (!trimmed) return '';
+      if (!/^https?:\/\//i.test(trimmed)) {
+        trimmed = 'https://' + trimmed;
+      }
+      try {
+        const parsed = new URL(trimmed);
+        if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+          return '';
+        }
+        return parsed.href;
+      } catch (e) {
+        return '';
+      }
+    }
+
+    function handleSaveHealthLink(e) {
+      e.preventDefault();
+
+      const editId = document.getElementById('healthEditId').value;
+      const authCode = editId ? currentAdminPasscode : verifiedHealthAddCode;
+
+      if (editId && !isAdminLoggedIn) return;
+      if (!editId && authCode !== HEALTH_MEDIA_STAFF_CODE) {
+        closeModal('healthModal');
+        promptAddHealthLink();
+        return;
+      }
+
+      const safeUrl = normalizeSafeUrl(document.getElementById('healthUrl').value);
+
+      if (!safeUrl) {
+        Swal.fire({
+          icon: 'warning',
+          title: 'รูปแบบลิงก์ไม่ถูกต้อง',
+          text: 'กรุณากรอกลิงก์เว็บไซต์ที่ขึ้นต้นด้วย https:// หรือ http:// ครับ',
+          confirmButtonColor: '#0d9488',
+          confirmButtonText: 'ตกลง'
+        });
+        return;
+      }
+
+      const item = {
+        id: editId || generateUniqueId('HLTH'),
+        title: document.getElementById('healthTitle').value.trim(),
+        url: safeUrl,
+        category: normalizeHealthCategory(document.getElementById('healthCategory').value),
+        description: document.getElementById('healthDesc').value.trim()
+      };
+
+      const applyLocalSave = () => {
+        if (editId) {
+          const idx = globalHealthLinks.findIndex(h => h.id === editId);
+          if (idx !== -1) globalHealthLinks[idx] = item;
+        } else {
+          globalHealthLinks.unshift(item);
+        }
+        saveGlobalHealthLinksLocal();
+        adminDashboardStats.healthLinks = globalHealthLinks.length;
+        if (isAdminLoggedIn) {
+          renderAdminAll();
+        }
+        renderHealthTab();
+        closeModal('healthModal');
+
+        Swal.fire({
+          icon: 'success',
+          title: editId ? 'แก้ไขสื่อความรู้สำเร็จ!' : 'เพิ่มสื่อความรู้สำเร็จ!',
+          text: item.title,
+          confirmButtonColor: '#0d9488',
+          confirmButtonText: 'ตกลง'
+        });
+      };
+
+      if (typeof google !== 'undefined' && google.script && google.script.run) {
+        google.script.run
+          .withSuccessHandler((res) => {
+            if (res && res.success) {
+              if (Array.isArray(res.items)) {
+                globalHealthLinks = res.items.map(i => ({
+                  ...i,
+                  category: normalizeHealthCategory(i.category)
+                }));
+                saveGlobalHealthLinksLocal();
+              } else {
+                applyLocalSave();
+                return;
+              }
+              adminDashboardStats.healthLinks = globalHealthLinks.length;
+              if (isAdminLoggedIn) {
+                renderAdminAll();
+              }
+              renderHealthTab();
+              closeModal('healthModal');
+
+              Swal.fire({
+                icon: 'success',
+                title: editId ? 'แก้ไขสื่อความรู้สำเร็จ!' : 'เพิ่มสื่อความรู้สำเร็จ!',
+                text: item.title,
+                confirmButtonColor: '#0d9488',
+                confirmButtonText: 'ตกลง'
+              });
+            } else {
+              Swal.fire({
+                icon: 'error',
+                title: 'บันทึกสื่อความรู้ไม่สำเร็จ',
+                text: (res && res.error) || 'กรุณาลองใหม่อีกครั้ง',
+                confirmButtonColor: '#0d9488',
+                confirmButtonText: 'ตกลง'
+              });
+            }
+          })
+          .adminSaveHealthLink(authCode, item);
+      } else {
+        applyLocalSave();
+      }
+    }
+
+    function deleteHealthLink(id) {
+      if (!isAdminLoggedIn) return;
+      Swal.fire({
+        icon: 'warning',
+        title: 'ยืนยันการลบสื่อความรู้?',
+        text: 'ต้องการลบลิงก์สื่อความรู้รายการนี้ใช่หรือไม่ครับ',
+        showCancelButton: true,
+        confirmButtonColor: '#e11d48',
+        cancelButtonColor: '#64748b',
+        confirmButtonText: 'ลบรายการนี้',
+        cancelButtonText: 'ยกเลิก'
+      }).then((res) => {
+        if (!res.isConfirmed) return;
+
+        if (typeof google !== 'undefined' && google.script && google.script.run) {
+          google.script.run
+            .withSuccessHandler((resp) => {
+              if (resp && resp.success) {
+                globalHealthLinks = Array.isArray(resp.items)
+                  ? resp.items.map(i => ({ ...i, category: normalizeHealthCategory(i.category) }))
+                  : globalHealthLinks.filter(h => h.id !== id);
+                saveGlobalHealthLinksLocal();
+                adminDashboardStats.healthLinks = globalHealthLinks.length;
+                renderAdminAll();
+                renderHealthTab();
+                Swal.fire({
+                  icon: 'success',
+                  title: 'ลบสื่อความรู้สำเร็จ!',
+                  text: 'ลบรายการออกจากหน้าสาระสุขภาพเรียบร้อยแล้วครับ',
+                  confirmButtonColor: '#0d9488',
+                  confirmButtonText: 'ตกลง'
+                });
+              }
+            })
+            .adminDeleteHealthLink(currentAdminPasscode, id);
+        } else {
+          globalHealthLinks = globalHealthLinks.filter(h => h.id !== id);
+          saveGlobalHealthLinksLocal();
+          adminDashboardStats.healthLinks = globalHealthLinks.length;
+          renderAdminAll();
+          renderHealthTab();
+          Swal.fire({
+            icon: 'success',
+            title: 'ลบสื่อความรู้สำเร็จ!',
+            text: 'ลบรายการออกจากหน้าสาระสุขภาพเรียบร้อยแล้วครับ',
+            confirmButtonColor: '#0d9488',
+            confirmButtonText: 'ตกลง'
+          });
+        }
+      });
+    }
+
+    function setHealthCategoryFilter(cat) {
+      currentHealthCategory = cat;
+      renderHealthTab();
+    }
+
+    function getLinkTypeMeta(url, category) {
+      const lowerUrl = String(url || '').toLowerCase();
+      if (category === 'คลิปวิดีโอ' || lowerUrl.includes('youtube.com') || lowerUrl.includes('youtu.be')) {
+        return {
+          badge: 'bg-rose-100 text-rose-700',
+          iconBg: 'bg-rose-100 text-rose-600',
+          btnText: 'เปิดดูคลิปวิดีโอ',
+          iconSvg: '<path stroke-linecap="round" stroke-linejoin="round" d="M14.752 11.168l-3.197-2.132A1 1 0 0010 9.87v4.263a1 1 0 001.555.832l3.197-2.132a1 1 0 000-1.664z"/><path stroke-linecap="round" stroke-linejoin="round" d="M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/>'
+        };
+      }
+      if (lowerUrl.endsWith('.pdf') || lowerUrl.includes('drive.google.com')) {
+        return {
+          badge: 'bg-amber-100 text-amber-800',
+          iconBg: 'bg-amber-100 text-amber-700',
+          btnText: 'เปิดดูเอกสารความรู้',
+          iconSvg: '<path stroke-linecap="round" stroke-linejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/>'
+        };
+      }
+      return {
+        badge: 'bg-teal-100 text-teal-800',
+        iconBg: 'bg-teal-100 text-teal-700',
+        btnText: 'เปิดอ่านความรู้สุขภาพ',
+        iconSvg: '<path stroke-linecap="round" stroke-linejoin="round" d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253"/>'
+      };
+    }
+
+    function extractDomainLabel(url) {
+      try {
+        return new URL(url).hostname.replace(/^www\./, '');
+      } catch (e) {
+        return url;
+      }
+    }
+
+    // =========================================================================
+    // 9. ปุ่มคัดลอกสรุปข้อมูลสำหรับส่งใน LINE
+    // =========================================================================
+    function copySummaryToClipboard() {
+      const p = appState.profile;
+      const genderLabel = p.gender === 'male' ? 'ชาย' : p.gender === 'female' ? 'หญิง' : 'ไม่ระบุ';
+      const lines = [];
+
+      lines.push('📋 สรุปข้อมูลสมุดบันทึกความดันโลหิต');
+      lines.push('━━━━━━━━━━━━━━━━━━');
+      lines.push(`👤 ชื่อ-นามสกุล: ${p.name || 'ไม่ระบุ'}`);
+      lines.push(`• เพศ: ${genderLabel} | อายุ: ${p.age ? p.age + ' ปี' : 'ไม่ระบุ'}`);
+      lines.push(`• โรคประจำตัว: ${p.disease || 'โรคความดันโลหิตสูง'}`);
+      lines.push('');
+
+      // ค่าความดันล่าสุดและประวัติย้อนหลัง
+      lines.push('❤️ ค่าความดันโลหิตล่าสุด:');
+      if (appState.bpRecords.length > 0) {
+        const latest = appState.bpRecords[0];
+        const status = getBpStatusInfo(latest.sys, latest.dia);
+        const tagStr = (latest.tags && latest.tags.length > 0) ? ` [${latest.tags.join(', ')}]` : '';
+        lines.push(`• ${latest.sys}/${latest.dia} mmHg | ชีพจร ${latest.pulse} ครั้ง/นาที (${status.label})`);
+        lines.push(`• วันที่ ${formatThaiDate(latest.date)} เวลา ${latest.time} น.${tagStr}`);
+        if (latest.note) lines.push(`• หมายเหตุ: ${latest.note}`);
+
+        const avgSys = Math.round(appState.bpRecords.reduce((s, r) => s + Number(r.sys), 0) / appState.bpRecords.length);
+        const avgDia = Math.round(appState.bpRecords.reduce((s, r) => s + Number(r.dia), 0) / appState.bpRecords.length);
+        const avgPulse = Math.round(appState.bpRecords.reduce((s, r) => s + Number(r.pulse), 0) / appState.bpRecords.length);
+        lines.push(`• ค่าเฉลี่ยทั้งหมด (${appState.bpRecords.length} ครั้ง): ${avgSys}/${avgDia} mmHg (ชีพจร ${avgPulse})`);
+
+        if (appState.bpRecords.length > 1) {
+          lines.push('');
+          lines.push('📈 ประวัติความดันย้อนหลัง (ล่าสุด):');
+          appState.bpRecords.slice(0, 5).forEach((r, idx) => {
+            const st = getBpStatusInfo(r.sys, r.dia);
+            lines.push(`${idx + 1}. ${formatThaiDateShort(r.date)} ${r.time} น. — ${r.sys}/${r.dia} (ชีพจร ${r.pulse}) [${st.label}]`);
+          });
+        }
+      } else {
+        lines.push('• ยังไม่มีข้อมูลบันทึกความดันโลหิต');
+      }
+
+      lines.push('');
+
+      // รายการยาประจำ
+      lines.push('💊 ยาที่รับประทานประจำ:');
+      if (appState.medications.length > 0) {
+        appState.medications.forEach((m, i) => {
+          lines.push(`${i + 1}. ${m.name} — ${m.dosage}${m.note ? ' (' + m.note + ')' : ''}`);
+        });
+      } else {
+        lines.push('• ยังไม่มีรายการยาประจำ');
+      }
+
+      lines.push('');
+
+      // นัดหมายแพทย์ครั้งถัดไป
+      const nextAppt = getNextUpcomingAppointment();
+      lines.push('🗓️ นัดหมายแพทย์ครั้งถัดไป:');
+      if (nextAppt) {
+        lines.push(`• วันที่ ${formatThaiDate(nextAppt.date)} เวลา ${nextAppt.time} น.`);
+        lines.push(`• สถานที่: ${nextAppt.location}`);
+        if (nextAppt.doctor) lines.push(`• แพทย์: ${nextAppt.doctor}`);
+        if (nextAppt.preparation) lines.push(`• เตรียมตัว: ${nextAppt.preparation}`);
+      } else {
+        lines.push('• ยังไม่มีนัดหมายที่กำลังจะถึง');
+      }
+
+      lines.push('━━━━━━━━━━━━━━━━━━');
+      lines.push(`จัดทำโดย ${ORG_NAME}`);
+
+      const summaryText = lines.join('\n');
+
+      // คัดลอกลงคลิปบอร์ดด้วย document.execCommand('copy') เพื่อรองรับ iFrame ของ Google Apps Script
+      let copied = false;
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = summaryText;
+        ta.setAttribute('readonly', '');
+        ta.style.position = 'fixed';
+        ta.style.top = '-9999px';
+        ta.style.left = '-9999px';
+        document.body.appendChild(ta);
+        ta.select();
+        ta.setSelectionRange(0, 99999);
+        copied = document.execCommand('copy');
+        document.body.removeChild(ta);
+      } catch (err) {
+        copied = false;
+      }
+
+      if (!copied && navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(summaryText).catch(() => {});
+      }
+
+      Swal.fire({
+        icon: 'success',
+        title: 'คัดลอกสรุปข้อมูลสำเร็จ!',
+        html: `
+          <p class="text-base mb-2">ท่านสามารถกด <b>"วาง (Paste)"</b> ส่งใน LINE ให้แพทย์หรือคนในครอบครัวได้ทันทีครับ</p>
+          <div class="text-left text-xs bg-slate-50 border border-slate-200 rounded-xl p-3 max-h-44 overflow-y-auto whitespace-pre-wrap text-slate-700">${escapeHtml(summaryText)}</div>
+        `,
+        confirmButtonColor: '#0d9488',
+        confirmButtonText: 'ตกลง'
+      });
+    }
+
+    // =========================================================================
+    // 10. การแสดงผล UI ทั้งหมด (Render Functions)
+    // =========================================================================
+    function renderAll() {
+      renderHeader();
+      renderHomeTab();
+      renderHistoryAndChart();
+      renderAppointmentsTab();
+      renderMedicationsTab();
+      renderHealthTab();
+      updateAppointmentBanner();
+    }
+
+    function renderHeader() {
+      const p = appState.profile;
+      document.getElementById('headerAvatarContainer').innerHTML =
+        generateDynamic3DAvatarSvg(p.gender, p.age, 'hdr');
+      document.getElementById('headerUserName').textContent = p.name || 'แตะเพื่อกรอกชื่อ-นามสกุล';
+
+      const genderLabel = p.gender === 'male' ? 'ชาย' : p.gender === 'female' ? 'หญิง' : '';
+      const ageLabel = p.age ? `อายุ ${p.age} ปี` : '';
+      const metaParts = [genderLabel, ageLabel, p.disease || 'โรคความดันโลหิตสูง'].filter(Boolean);
+      document.getElementById('headerUserMeta').textContent = metaParts.join(' • ');
+    }
+
+    function renderHomeTab() {
+      const latestCard = document.getElementById('latestBpCard');
+      const countHint = document.getElementById('homeRecordCountHint');
+      countHint.textContent = appState.bpRecords.length > 0
+        ? `บันทึกแล้วทั้งหมด ${appState.bpRecords.length} ครั้ง • แตะเพื่อดูกราฟ 10 ครั้งล่าสุด`
+        : 'ดูค่าเฉลี่ย กราฟ 10 ครั้งล่าสุด และประวัติทั้งหมด';
+
+      if (appState.bpRecords.length === 0) {
+        latestCard.innerHTML = `
+          <div class="p-6 text-center space-y-3">
+            <div class="w-16 h-16 mx-auto rounded-full bg-teal-50 text-teal-600 flex items-center justify-center">
+              <svg class="w-9 h-9" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M4.318 6.318a4.5 4.5 0 000 6.364L12 20.364l7.682-7.682a4.5 4.5 0 00-6.364-6.364L12 7.636l-1.318-1.318a4.5 4.5 0 00-6.364 0z"/>
+              </svg>
+            </div>
+            <h2 class="text-xl font-bold text-teal-900">ยังไม่มีค่าความดันล่าสุด</h2>
+            <p class="text-base text-slate-600">กดปุ่มสีเขียว <b>"บันทึกค่าความดัน"</b> ด้านล่าง เพื่อถ่ายรูปเครื่องวัดหรือพิมพ์ตัวเลขได้เลยครับ</p>
+            <button type="button" onclick="openBpModal()" class="mt-2 bg-teal-600 hover:bg-teal-700 text-white font-bold text-lg px-6 py-3.5 rounded-2xl shadow-md active:scale-95 transition">
+              เริ่มบันทึกค่าความดันแรก
+            </button>
+          </div>
+        `;
+      } else {
+        const latest = appState.bpRecords[0];
+        const info = getBpStatusInfo(latest.sys, latest.dia);
+        const tagsHtml = (latest.tags || []).map(t =>
+          `<span class="bg-white/90 text-teal-800 border border-teal-200 px-2.5 py-0.5 rounded-full text-xs font-semibold">${escapeHtml(t)}</span>`
+        ).join('');
+
+        latestCard.innerHTML = `
+          <!-- แถบสีบอกระดับความดันด้านบนการ์ด -->
+          <div class="${info.barClass} text-white px-5 py-3 flex items-center justify-between">
+            <div class="flex items-center gap-2">
+              <span class="w-3 h-3 rounded-full bg-white animate-pulse"></span>
+              <span class="text-base font-bold">ค่าความดันล่าสุด • ${info.label}</span>
+            </div>
+            <span class="text-xs font-semibold bg-black/15 px-2.5 py-1 rounded-full">${formatThaiDateShort(latest.date)} ${latest.time} น.</span>
+          </div>
+
+          <div class="p-5 space-y-4">
+            <div class="flex items-end justify-between gap-2">
+              <div>
+                <p class="text-sm font-semibold text-slate-500">ตัวบน / ตัวล่าง (mmHg)</p>
+                <div class="flex items-baseline gap-1.5 mt-0.5">
+                  <span class="text-5xl font-extrabold tracking-tight text-slate-900">${latest.sys}</span>
+                  <span class="text-3xl font-bold text-slate-400">/</span>
+                  <span class="text-5xl font-extrabold tracking-tight text-slate-800">${latest.dia}</span>
+                </div>
+              </div>
+              <div class="text-right bg-rose-50 border border-rose-100 rounded-2xl px-4 py-2.5">
+                <p class="text-xs font-bold text-rose-600">ชีพจร</p>
+                <p class="text-3xl font-extrabold text-rose-700 leading-tight">${latest.pulse}</p>
+                <p class="text-[11px] text-rose-500 font-medium">ครั้ง/นาที</p>
+              </div>
+            </div>
+
+            ${(tagsHtml || latest.note) ? `
+              <div class="flex flex-wrap items-center gap-1.5 bg-teal-50/70 p-3 rounded-2xl border border-teal-100">
+                ${tagsHtml}
+                ${latest.note ? `<span class="text-sm text-slate-700 font-medium">${escapeHtml(latest.note)}</span>` : ''}
+              </div>
+            ` : ''}
+
+            <div class="rounded-2xl p-3.5 border ${info.bgSoftClass} flex items-start justify-between gap-3">
+              <p class="text-sm font-medium ${info.textClass} leading-relaxed">${info.advice}</p>
+              <button type="button" onclick="openBpModal('${latest.id}')" class="flex-shrink-0 bg-white text-slate-700 border border-slate-300 text-xs font-bold px-3 py-1.5 rounded-xl shadow-sm active:scale-95">แก้ไข</button>
+            </div>
+          </div>
+        `;
+      }
+
+      // อัปเดตการ์ดย่อย นัดแพทย์ และ ยาประจำ บนหน้าหลัก
+      const nextAppt = getNextUpcomingAppointment();
+      if (nextAppt) {
+        document.getElementById('homeNextApptDate').textContent = `${formatThaiDateShort(nextAppt.date)} (${nextAppt.time} น.)`;
+        document.getElementById('homeNextApptPlace').textContent = nextAppt.location;
+      } else {
+        document.getElementById('homeNextApptDate').textContent = 'ยังไม่มีนัดหมาย';
+        document.getElementById('homeNextApptPlace').textContent = 'แตะเพื่อเพิ่มวันนัด';
+      }
+
+      document.getElementById('homeMedCount').textContent = `${appState.medications.length} รายการ`;
+    }
+
+    function renderHistoryAndChart() {
+      const records = appState.bpRecords;
+      document.getElementById('historyTotalBadge').textContent = `${records.length} ครั้ง`;
+
+      // 1. คำนวณและแสดงค่าเฉลี่ยทั้งหมด
+      if (records.length > 0) {
+        const avgSys = Math.round(records.reduce((s, r) => s + Number(r.sys), 0) / records.length);
+        const avgDia = Math.round(records.reduce((s, r) => s + Number(r.dia), 0) / records.length);
+        const avgPulse = Math.round(records.reduce((s, r) => s + Number(r.pulse), 0) / records.length);
+        const avgStatus = getBpStatusInfo(avgSys, avgDia);
+
+        document.getElementById('avgSys').textContent = avgSys;
+        document.getElementById('avgDia').textContent = avgDia;
+        document.getElementById('avgPulse').textContent = avgPulse;
+
+        const avgBadge = document.getElementById('avgLevelBadge');
+        avgBadge.textContent = `เฉลี่ย: ${avgStatus.label}`;
+        avgBadge.className = `px-3.5 py-1 rounded-full text-sm font-bold ${avgStatus.badgeClass}`;
+      } else {
+        document.getElementById('avgSys').textContent = '-';
+        document.getElementById('avgDia').textContent = '-';
+        document.getElementById('avgPulse').textContent = '-';
+        const avgBadge = document.getElementById('avgLevelBadge');
+        avgBadge.textContent = 'ยังไม่มีข้อมูล';
+        avgBadge.className = 'px-3 py-1 rounded-full text-sm font-bold bg-slate-100 text-slate-600';
+      }
+
+      // 2. วาดกราฟเส้นย้อนหลัง 10 ครั้งล่าสุดด้วย Chart.js
+      const chartWrapper = document.getElementById('chartWrapper');
+      const chartEmptyMsg = document.getElementById('chartEmptyMsg');
+
+      if (records.length === 0) {
+        chartWrapper.classList.add('hidden');
+        chartEmptyMsg.classList.remove('hidden');
+        if (bpChartInstance) {
+          bpChartInstance.destroy();
+          bpChartInstance = null;
+        }
+      } else {
+        chartWrapper.classList.remove('hidden');
+        chartEmptyMsg.classList.add('hidden');
+
+        // ดึง 10 ครั้งล่าสุดแล้วกลับด้านให้เรียงจากเก่า -> ใหม่ (ซ้ายไปขวา)
+        const last10 = records.slice(0, 10).reverse();
+        const labels = last10.map(r => `${formatThaiDateMini(r.date)}\n${r.time}`);
+        const sysData = last10.map(r => r.sys);
+        const diaData = last10.map(r => r.dia);
+
+        const ctx = document.getElementById('bpTrendChart').getContext('2d');
+        if (bpChartInstance) bpChartInstance.destroy();
+
+        bpChartInstance = new Chart(ctx, {
+          type: 'line',
+          data: {
+            labels: labels,
+            datasets: [
+              {
+                label: 'ตัวบน (SYS)',
+                data: sysData,
+                borderColor: '#e11d48',
+                backgroundColor: 'rgba(225, 29, 72, 0.12)',
+                borderWidth: 3,
+                pointRadius: 5,
+                pointBackgroundColor: '#e11d48',
+                tension: 0.3,
+                fill: false
+              },
+              {
+                label: 'ตัวล่าง (DIA)',
+                data: diaData,
+                borderColor: '#0d9488',
+                backgroundColor: 'rgba(13, 148, 136, 0.12)',
+                borderWidth: 3,
+                pointRadius: 5,
+                pointBackgroundColor: '#0d9488',
+                tension: 0.3,
+                fill: false
+              },
+              {
+                label: 'เกณฑ์สูง (140)',
+                data: last10.map(() => 140),
+                borderColor: 'rgba(244, 63, 94, 0.45)',
+                borderWidth: 1.5,
+                borderDash: [6, 6],
+                pointRadius: 0,
+                fill: false
+              }
+            ]
+          },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            interaction: { mode: 'index', intersect: false },
+            plugins: {
+              legend: {
+                position: 'top',
+                labels: {
+                  font: { family: 'Prompt', size: 13, weight: '600' },
+                  usePointStyle: true,
+                  boxWidth: 10
+                }
+              },
+              tooltip: {
+                titleFont: { family: 'Prompt', size: 14 },
+                bodyFont: { family: 'Prompt', size: 14 }
+              }
+            },
+            scales: {
+              y: {
+                suggestedMin: 50,
+                suggestedMax: 165,
+                ticks: { font: { family: 'Prompt', size: 12 } },
+                grid: { color: '#e2e8f0' }
+              },
+              x: {
+                ticks: { font: { family: 'Prompt', size: 11 } },
+                grid: { display: false }
+              }
+            }
+          }
+        });
+      }
+
+      // 3. รายการประวัติทั้งหมด
+      const listEl = document.getElementById('bpHistoryList');
+      if (records.length === 0) {
+        listEl.innerHTML = `
+          <div class="bg-white rounded-3xl p-8 text-center border border-teal-100 text-slate-500">
+            <p class="text-lg font-semibold">ยังไม่มีประวัติการบันทึกความดัน</p>
+            <p class="text-sm mt-1">กดปุ่มสีเขียว "บันทึกค่าความดัน" ด้านล่างเพื่อเริ่มต้นครับ</p>
+          </div>
+        `;
+        return;
+      }
+
+      listEl.innerHTML = records.map(r => {
+        const st = getBpStatusInfo(r.sys, r.dia);
+        const tags = (r.tags || []).map(t => `<span class="bg-teal-50 text-teal-800 border border-teal-200 px-2.5 py-0.5 rounded-full text-xs font-semibold">${escapeHtml(t)}</span>`).join('');
+        return `
+          <div class="bg-white rounded-3xl shadow-sm border border-teal-100 overflow-hidden">
+            <div class="flex items-stretch">
+              <div class="w-2.5 ${st.barClass} flex-shrink-0"></div>
+              <div class="flex-1 p-4 space-y-2.5">
+                <div class="flex items-start justify-between gap-2">
+                  <div>
+                    <p class="text-sm font-semibold text-slate-500">${formatThaiDate(r.date)} • ${r.time} น.</p>
+                    <div class="flex items-baseline gap-2 mt-0.5">
+                      <span class="text-3xl font-extrabold text-slate-900">${r.sys}/${r.dia}</span>
+                      <span class="text-sm font-bold text-rose-700">ชีพจร ${r.pulse}</span>
+                    </div>
+                  </div>
+                  <span class="px-3 py-1 rounded-full text-xs font-bold flex-shrink-0 ${st.badgeClass}">${st.label}</span>
+                </div>
+
+                ${(tags || r.note) ? `
+                  <div class="flex flex-wrap items-center gap-1.5">
+                    ${tags}
+                    ${r.note ? `<span class="text-sm text-slate-600">${escapeHtml(r.note)}</span>` : ''}
+                  </div>
+                ` : ''}
+
+                <div class="flex items-center justify-between pt-2 border-t border-slate-100 gap-2">
+                  <div>
+                    ${r.image ? `
+                      <button type="button" onclick="openImageLightbox('${r.image}', 'รูปหน้าจอเครื่องวัด (${formatThaiDateShort(r.date)} ${r.time} น.)')"
+                        class="inline-flex items-center gap-1.5 bg-teal-50 hover:bg-teal-100 text-teal-800 border border-teal-200 px-3 py-1.5 rounded-xl text-sm font-bold active:scale-95">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
+                        ดูรูปขยาย
+                      </button>
+                    ` : '<span class="text-xs text-slate-400">ไม่มีรูปภาพแนบ</span>'}
+                  </div>
+                  <div class="flex items-center gap-2">
+                    <button type="button" onclick="openBpModal('${r.id}')" class="bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 px-3.5 py-1.5 rounded-xl text-sm font-bold active:scale-95">แก้ไข</button>
+                    <button type="button" onclick="deleteBpRecord('${r.id}')" class="bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 px-3.5 py-1.5 rounded-xl text-sm font-bold active:scale-95">ลบ</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function renderAppointmentsTab() {
+      const container = document.getElementById('appointmentsList');
+      if (appState.appointments.length === 0) {
+        container.innerHTML = `
+          <div class="bg-white rounded-3xl p-8 text-center border border-teal-100 space-y-3">
+            <div class="w-16 h-16 mx-auto rounded-full bg-amber-50 text-amber-500 flex items-center justify-center">
+              <svg class="w-9 h-9" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/>
+              </svg>
+            </div>
+            <p class="text-lg font-bold text-slate-700">ยังไม่มีรายการนัดหมายแพทย์</p>
+            <p class="text-sm text-slate-500">บันทึกวันนัด ถ่ายรูปใบนัด และตั้งแจ้งเตือนล่วงหน้าได้เลยครับ</p>
+            <button type="button" onclick="openAppointmentModal()" class="bg-teal-600 text-white font-bold text-base px-5 py-3 rounded-2xl shadow">เพิ่มนัดหมายแรก</button>
+          </div>
+        `;
+        return;
+      }
+
+      const todayStart = new Date();
+      todayStart.setHours(0, 0, 0, 0);
+
+      container.innerHTML = appState.appointments.map(a => {
+        const [y, m, d] = a.date.split('-').map(Number);
+        const apptDateObj = new Date(y, m - 1, d);
+        const diffDays = Math.round((apptDateObj - todayStart) / (1000 * 60 * 60 * 24));
+
+        let statusChip = '';
+        if (diffDays < 0) {
+          statusChip = '<span class="bg-slate-200 text-slate-600 text-xs font-bold px-3 py-1 rounded-full">ผ่านไปแล้ว</span>';
+        } else if (diffDays === 0) {
+          statusChip = '<span class="bg-amber-400 text-amber-950 text-xs font-bold px-3 py-1 rounded-full">นัดวันนี้!</span>';
+        } else if (diffDays <= (Number(a.remindDays) || 1)) {
+          statusChip = `<span class="bg-amber-400 text-amber-950 text-xs font-bold px-3 py-1 rounded-full">อีก ${diffDays} วัน</span>`;
+        } else {
+          statusChip = `<span class="bg-teal-100 text-teal-800 text-xs font-bold px-3 py-1 rounded-full">อีก ${diffDays} วัน</span>`;
+        }
+
+        return `
+          <div class="bg-white rounded-3xl p-5 shadow-sm border border-teal-100 space-y-3">
+            <div class="flex items-start justify-between gap-2">
+              <div>
+                <p class="text-xl font-bold text-teal-900">${formatThaiDate(a.date)}</p>
+                <p class="text-base font-bold text-emerald-700">เวลา ${a.time} น.</p>
+              </div>
+              ${statusChip}
+            </div>
+
+            <div class="space-y-1.5 text-base text-slate-700 bg-teal-50/50 p-3.5 rounded-2xl border border-teal-100">
+              <p><span class="font-bold text-teal-900">สถานที่:</span> ${escapeHtml(a.location)}</p>
+              ${a.doctor ? `<p><span class="font-bold text-teal-900">แพทย์:</span> ${escapeHtml(a.doctor)}</p>` : ''}
+              ${a.preparation ? `<p><span class="font-bold text-amber-800">สิ่งที่ต้องเตรียมตัว:</span> ${escapeHtml(a.preparation)}</p>` : ''}
+              <p class="text-xs text-slate-500 pt-1">ตั้งแจ้งเตือนล่วงหน้า ${a.remindDays || 3} วัน</p>
+            </div>
+
+            ${a.image ? `
+              <div class="cursor-pointer" onclick="openImageLightbox('${a.image}', 'ใบนัดแพทย์ (${formatThaiDateShort(a.date)})')">
+                <img src="${a.image}" alt="ใบนัดแพทย์" class="w-full max-h-44 object-cover rounded-2xl border border-teal-200">
+                <p class="text-xs text-center text-teal-700 font-semibold mt-1">แตะที่ภาพเพื่อขยายดูใบนัดแพทย์</p>
+              </div>
+            ` : ''}
+
+            <div class="flex justify-end gap-2 pt-1">
+              <button type="button" onclick="openAppointmentModal('${a.id}')" class="bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 px-4 py-2 rounded-xl text-sm font-bold">แก้ไข</button>
+              <button type="button" onclick="deleteAppointment('${a.id}')" class="bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 px-4 py-2 rounded-xl text-sm font-bold">ลบ</button>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function renderMedicationsTab() {
+      const container = document.getElementById('medicationsList');
+      if (appState.medications.length === 0) {
+        container.innerHTML = `
+          <div class="bg-white rounded-3xl p-8 text-center border border-teal-100 space-y-3">
+            <div class="w-16 h-16 mx-auto rounded-full bg-emerald-50 text-emerald-600 flex items-center justify-center">
+              <svg class="w-9 h-9" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M19.428 15.428a2 2 0 00-1.022-.547l-2.387-.477a6 6 0 00-3.86.517l-.318.158a6 6 0 01-3.86.517L6.05 15.21a2 2 0 00-1.806.547M8 4h8l-1 1v5.172a2 2 0 00.586 1.414l5 5c1.26 1.26.367 3.414-1.415 3.414H4.828c-1.782 0-2.674-2.154-1.414-3.414l5-5A2 2 0 009 10.172V5L8 4z"/>
+              </svg>
+            </div>
+            <p class="text-lg font-bold text-slate-700">ยังไม่มีรายการยาที่รับประทานประจำ</p>
+            <p class="text-sm text-slate-500">บันทึกรายการยา วิธีรับประทาน และถ่ายรูปซองยาเก็บไว้ดูได้ง่ายครับ</p>
+            <button type="button" onclick="openMedicationModal()" class="bg-emerald-600 text-white font-bold text-base px-5 py-3 rounded-2xl shadow">เพิ่มรายการยาแรก</button>
+          </div>
+        `;
+        return;
+      }
+
+      container.innerHTML = appState.medications.map((m, index) => `
+        <div class="bg-white rounded-3xl p-5 shadow-sm border border-teal-100 space-y-3">
+          <div class="flex items-start gap-3">
+            <span class="w-10 h-10 rounded-2xl bg-emerald-100 text-emerald-800 font-extrabold text-lg flex items-center justify-center flex-shrink-0">${index + 1}</span>
+            <div class="flex-1 min-w-0">
+              <h3 class="text-xl font-bold text-teal-950 break-words">${escapeHtml(m.name)}</h3>
+              <p class="text-base font-bold text-emerald-700 mt-1">${escapeHtml(m.dosage)}</p>
+              ${m.note ? `<p class="text-sm text-slate-600 mt-1">${escapeHtml(m.note)}</p>` : ''}
+            </div>
+          </div>
+
+          ${m.image ? `
+            <div class="cursor-pointer" onclick="openImageLightbox('${m.image}', '${escapeHtml(m.name)}')">
+              <img src="${m.image}" alt="ภาพซองยาหรือเม็ดยา" class="w-full max-h-44 object-cover rounded-2xl border border-emerald-200">
+              <p class="text-xs text-center text-emerald-700 font-semibold mt-1">แตะที่ภาพเพื่อขยายดูรูปซองยา/เม็ดยา</p>
+            </div>
+          ` : ''}
+
+          <div class="flex justify-end gap-2 pt-1 border-t border-slate-100">
+            <button type="button" onclick="openMedicationModal('${m.id}')" class="bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 px-4 py-2 rounded-xl text-sm font-bold">แก้ไข</button>
+            <button type="button" onclick="deleteMedication('${m.id}')" class="bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 px-4 py-2 rounded-xl text-sm font-bold">ลบ</button>
+          </div>
+        </div>
+      `).join('');
+    }
+
+    function renderHealthTab() {
+      const badgeEl = document.getElementById('healthTotalBadge');
+      if (badgeEl) {
+        badgeEl.textContent = `ทั้งหมด ${globalHealthLinks.length} รายการ`;
+      }
+
+      const filterEl = document.getElementById('healthCategoryFilter');
+      if (filterEl) {
+        filterEl.innerHTML = HEALTH_CATEGORIES.map(cat => {
+          const isActive = currentHealthCategory === cat;
+          const activeClass = isActive
+            ? 'bg-teal-600 text-white border-teal-600 shadow-sm'
+            : 'bg-white text-teal-800 border-teal-200 hover:bg-teal-50';
+          return `
+            <button type="button" onclick="setHealthCategoryFilter('${cat}')"
+              class="flex-shrink-0 text-sm font-bold px-4 py-2 rounded-2xl border-2 transition active:scale-95 ${activeClass}">
+              ${cat}
+            </button>
+          `;
+        }).join('');
+      }
+
+      const container = document.getElementById('healthLinksList');
+      if (!container) return;
+
+      const filtered = currentHealthCategory === 'ทั้งหมด'
+        ? globalHealthLinks
+        : globalHealthLinks.filter(item => normalizeHealthCategory(item.category) === currentHealthCategory);
+
+      if (globalHealthLinks.length === 0) {
+        container.innerHTML = `
+          <div class="bg-white rounded-3xl p-8 text-center border border-teal-100 space-y-3">
+            <div class="w-16 h-16 mx-auto rounded-full bg-teal-50 text-teal-600 flex items-center justify-center">
+              <svg class="w-9 h-9" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253"/>
+              </svg>
+            </div>
+            <p class="text-lg font-bold text-slate-700">ยังไม่มีสื่อความรู้ในขณะนี้</p>
+            <p class="text-sm text-slate-500">เจ้าหน้าที่จะเพิ่มความรู้สุขภาพและคลิปวิดีโอที่เป็นประโยชน์ให้ท่านรับชมเร็วๆ นี้ครับ</p>
+          </div>
+        `;
+        return;
+      }
+
+      if (filtered.length === 0) {
+        container.innerHTML = `
+          <div class="bg-white rounded-3xl p-8 text-center border border-teal-100 text-slate-500">
+            <p class="text-base font-bold">ยังไม่มีสื่อความรู้ในหมวด "${escapeHtml(currentHealthCategory)}"</p>
+            <button type="button" onclick="setHealthCategoryFilter('ทั้งหมด')" class="mt-3 text-teal-700 font-bold underline text-sm">ดูทั้งหมด</button>
+          </div>
+        `;
+        return;
+      }
+
+      container.innerHTML = filtered.map(item => {
+        const cat = normalizeHealthCategory(item.category);
+        const meta = getLinkTypeMeta(item.url, cat);
+        const domain = extractDomainLabel(item.url);
+        return `
+          <div class="bg-white rounded-3xl p-5 shadow-sm border border-teal-100 space-y-3">
+            <div class="flex items-start gap-3">
+              <span class="w-12 h-12 rounded-2xl ${meta.iconBg} flex items-center justify-center flex-shrink-0">
+                <svg class="w-7 h-7" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">${meta.iconSvg}</svg>
+              </span>
+              <div class="flex-1 min-w-0">
+                <span class="inline-block px-2.5 py-0.5 rounded-full text-xs font-bold mb-1 ${meta.badge}">${escapeHtml(cat)}</span>
+                <h3 class="text-lg font-bold text-teal-950 leading-snug break-words">${escapeHtml(item.title)}</h3>
+                ${item.description ? `<p class="text-sm text-slate-600 mt-1 leading-relaxed break-words">${escapeHtml(item.description)}</p>` : ''}
+                <p class="text-xs text-slate-400 mt-1 truncate">${escapeHtml(domain)}</p>
+              </div>
+            </div>
+
+            <a href="${escapeHtml(item.url)}" target="_blank" rel="noopener noreferrer"
+              class="w-full bg-gradient-to-r from-teal-600 to-emerald-600 hover:from-teal-700 hover:to-emerald-700 active:scale-[0.98] transition text-white font-bold text-base py-3.5 px-4 rounded-2xl shadow flex items-center justify-center gap-2">
+              <span>${meta.btnText}</span>
+              <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14"/>
+              </svg>
+            </a>
+          </div>
+        `;
+      }).join('');
+    }
+
+    // =========================================================================
+    // 10.5 ระบบผู้ดูแลระบบ (Admin Dashboard & Settings)
+    // =========================================================================
+    function promptAdminLogin() {
+      Swal.fire({
+        title: 'เข้าสู่ระบบเจ้าหน้าที่ (Admin)',
+        text: 'กรุณากรอกรหัสผ่านสำหรับผู้ดูแลระบบ',
+        input: 'password',
+        inputPlaceholder: 'กรอกรหัสผ่านเจ้าหน้าที่',
+        inputAttributes: {
+          autocapitalize: 'off',
+          autocorrect: 'off',
+          autocomplete: 'off'
+        },
+        showCancelButton: true,
+        confirmButtonColor: '#0d9488',
+        cancelButtonColor: '#64748b',
+        confirmButtonText: 'เข้าสู่ระบบ',
+        cancelButtonText: 'ยกเลิก',
+        preConfirm: (pass) => {
+          if (!pass || !pass.trim()) {
+            Swal.showValidationMessage('กรุณากรอกรหัสผ่านครับ');
+            return false;
+          }
+          return pass.trim();
+        }
+      }).then((result) => {
+        if (!result.isConfirmed) return;
+        const pass = result.value;
+
+        if (typeof google !== 'undefined' && google.script && google.script.run) {
+          Swal.fire({
+            title: 'กำลังตรวจสอบรหัสผ่าน...',
+            allowOutsideClick: false,
+            didOpen: () => Swal.showLoading()
+          });
+          google.script.run
+            .withSuccessHandler((res) => {
+              Swal.close();
+              if (res && res.success) {
+                openAdminPanel(pass);
+              } else {
+                Swal.fire({
+                  icon: 'error',
+                  title: 'รหัสผ่านไม่ถูกต้อง',
+                  text: 'กรุณาตรวจสอบรหัสผ่านเจ้าหน้าที่อีกครั้งครับ',
+                  confirmButtonColor: '#0d9488',
+                  confirmButtonText: 'ตกลง'
+                });
+              }
+            })
+            .withFailureHandler(() => {
+              Swal.close();
+              Swal.fire({
+                icon: 'error',
+                title: 'เชื่อมต่อเซิร์ฟเวอร์ไม่สำเร็จ',
+                text: 'กรุณาลองใหม่อีกครั้งครับ',
+                confirmButtonColor: '#0d9488',
+                confirmButtonText: 'ตกลง'
+              });
+            })
+            .verifyAdminLogin(pass);
+        } else {
+          const validPass = adminLocalSettings.passcode || DEFAULT_ADMIN_PASSCODE;
+          if (pass === validPass) {
+            openAdminPanel(pass);
+          } else {
+            Swal.fire({
+              icon: 'error',
+              title: 'รหัสผ่านไม่ถูกต้อง',
+              text: 'กรุณาตรวจสอบรหัสผ่านเจ้าหน้าที่อีกครั้งครับ',
+              confirmButtonColor: '#0d9488',
+              confirmButtonText: 'ตกลง'
+            });
+          }
+        }
+      });
+    }
+
+    function openAdminPanel(passcode) {
+      isAdminLoggedIn = true;
+      currentAdminPasscode = passcode;
+      document.getElementById('adminPanel').classList.remove('hidden');
+      document.body.classList.add('overflow-hidden');
+      switchAdminTab('health');
+      loadAdminDashboardData(false);
+    }
+
+    function logoutAdmin() {
+      isAdminLoggedIn = false;
+      currentAdminPasscode = '';
+      verifiedHealthAddCode = '';
+      document.getElementById('adminPanel').classList.add('hidden');
+      document.body.classList.remove('overflow-hidden');
+      renderAll();
+    }
+
+    function switchAdminTab(tabName) {
+      currentAdminTab = tabName;
+      document.querySelectorAll('.admin-section').forEach(el => el.classList.add('hidden'));
+      const target = document.getElementById('admin-section-' + tabName);
+      if (target) target.classList.remove('hidden');
+
+      document.querySelectorAll('.admin-tab-btn').forEach(btn => {
+        btn.className = 'admin-tab-btn flex-1 whitespace-nowrap bg-white/10 text-teal-100 hover:bg-white/20 font-bold text-sm py-2 px-3 rounded-xl transition';
+      });
+      const activeBtn = document.getElementById('admin-nav-' + tabName);
+      if (activeBtn) {
+        activeBtn.className = 'admin-tab-btn flex-1 whitespace-nowrap bg-teal-500 text-white font-bold text-sm py-2 px-3 rounded-xl shadow-sm transition';
+      }
+
+      renderAdminAll();
+    }
+
+    function loadAdminDashboardData(showFeedback = false) {
+      if (typeof google !== 'undefined' && google.script && google.script.run) {
+        google.script.run
+          .withSuccessHandler((res) => {
+            if (res && res.success) {
+              adminSpreadsheetUrl = res.spreadsheetUrl || '';
+              adminDashboardStats = res.stats || { users: 0, bpRecords: 0, healthLinks: 0 };
+              adminPatientsData = Array.isArray(res.patients) ? res.patients : [];
+              if (Array.isArray(res.healthLinks)) {
+                globalHealthLinks = res.healthLinks.map(i => ({
+                  ...i,
+                  category: normalizeHealthCategory(i.category)
+                }));
+                saveGlobalHealthLinksLocal();
+              }
+              const keyStatus = document.getElementById('adminOcrKeyStatus');
+              if (keyStatus) {
+                keyStatus.textContent = res.hasOcrKey
+                  ? 'เชื่อมต่อรหัสระบบอ่านภาพอัตโนมัติแล้ว (เว้นว่างหากไม่ต้องการเปลี่ยน)'
+                  : 'ยังไม่ได้ตั้งค่ารหัสระบบอ่านภาพอัตโนมัติ';
+              }
+              renderAdminAll();
+              renderHealthTab();
+              if (showFeedback) {
+                Swal.fire({
+                  icon: 'success',
+                  title: 'อัปเดตข้อมูลล่าสุดแล้ว',
+                  timer: 1300,
+                  showConfirmButton: false
+                });
+              }
+            }
+          })
+          .adminGetDashboardData(currentAdminPasscode);
+      } else {
+        // โหมดทดลองใช้งานในเครื่อง (แสดงข้อมูลผู้ป่วยในเบราว์เซอร์ปัจจุบัน)
+        const latest = appState.bpRecords[0];
+        const latestStatus = latest ? getBpStatusInfo(latest.sys, latest.dia).label : '-';
+        adminPatientsData = [{
+          userId: appState.userId,
+          name: appState.profile.name || 'ผู้ใช้งานในเครื่องนี้',
+          gender: appState.profile.gender === 'male' ? 'ชาย' : appState.profile.gender === 'female' ? 'หญิง' : 'ไม่ระบุ',
+          age: appState.profile.age || '-',
+          disease: appState.profile.disease || 'โรคความดันโลหิตสูง',
+          bpCount: appState.bpRecords.length,
+          latestBp: latest ? `${latest.sys}/${latest.dia} (ชีพจร ${latest.pulse})` : 'ยังไม่มีบันทึก',
+          latestStatus: latestStatus,
+          latestDate: latest ? `${latest.date} ${latest.time}` : '-'
+        }];
+        adminDashboardStats = {
+          users: adminPatientsData.length,
+          bpRecords: appState.bpRecords.length,
+          healthLinks: globalHealthLinks.length
+        };
+        const keyStatus = document.getElementById('adminOcrKeyStatus');
+        if (keyStatus) {
+          keyStatus.textContent = adminLocalSettings.ocrApiKey
+            ? 'ตั้งค่ารหัสระบบอ่านภาพในเครื่องนี้แล้ว (เว้นว่างหากไม่ต้องการเปลี่ยน)'
+            : 'เมื่อบันทึกแล้ว ผู้ป่วยทุกเครื่องจะใช้งานกล้องอ่านค่าความดันอัตโนมัติได้ทันที';
+        }
+        renderAdminAll();
+      }
+    }
+
+    function renderAdminAll() {
+      document.getElementById('adminStatUsers').textContent = adminDashboardStats.users || 0;
+      document.getElementById('adminStatBp').textContent = adminDashboardStats.bpRecords || 0;
+      document.getElementById('adminStatHealth').textContent = globalHealthLinks.length;
+
+      const sheetBox = document.getElementById('adminSheetLinkBox');
+      const sheetUrlEl = document.getElementById('adminSheetUrl');
+      if (adminSpreadsheetUrl && sheetBox && sheetUrlEl) {
+        sheetUrlEl.href = adminSpreadsheetUrl;
+        sheetBox.classList.remove('hidden');
+      } else if (sheetBox) {
+        sheetBox.classList.add('hidden');
+      }
+
+      renderAdminHealthList();
+      renderAdminPatientsList();
+    }
+
+    function setAdminHealthCategoryFilter(cat) {
+      currentAdminHealthCategory = cat;
+      renderAdminHealthList();
+    }
+
+    function renderAdminHealthList() {
+      const filterEl = document.getElementById('adminHealthCategoryFilter');
+      if (filterEl) {
+        filterEl.innerHTML = HEALTH_CATEGORIES.map(cat => {
+          const isActive = currentAdminHealthCategory === cat;
+          const activeClass = isActive
+            ? 'bg-teal-600 text-white border-teal-600 shadow-sm'
+            : 'bg-white text-teal-800 border-teal-200 hover:bg-teal-50';
+          return `
+            <button type="button" onclick="setAdminHealthCategoryFilter('${cat}')"
+              class="flex-shrink-0 text-sm font-bold px-4 py-2 rounded-2xl border-2 transition active:scale-95 ${activeClass}">
+              ${cat}
+            </button>
+          `;
+        }).join('');
+      }
+
+      const listEl = document.getElementById('adminHealthLinksList');
+      if (!listEl) return;
+
+      const filtered = currentAdminHealthCategory === 'ทั้งหมด'
+        ? globalHealthLinks
+        : globalHealthLinks.filter(item => normalizeHealthCategory(item.category) === currentAdminHealthCategory);
+
+      if (filtered.length === 0) {
+        listEl.innerHTML = `
+          <div class="bg-white rounded-3xl p-8 text-center border border-slate-200 text-slate-500">
+            <p class="text-base font-bold">ยังไม่มีสื่อความรู้ในหมวดนี้</p>
+            <p class="text-xs mt-1">กดปุ่ม "เพิ่มสื่อความรู้" ด้านบนเพื่อเพิ่มลิงก์ให้ผู้ป่วยเปิดดูได้ครับ</p>
+          </div>
+        `;
+        return;
+      }
+
+      listEl.innerHTML = filtered.map(item => {
+        const cat = normalizeHealthCategory(item.category);
+        const meta = getLinkTypeMeta(item.url, cat);
+        const domain = extractDomainLabel(item.url);
+        return `
+          <div class="bg-white rounded-3xl p-4 shadow-sm border border-slate-200 space-y-3">
+            <div class="flex items-start gap-3">
+              <span class="w-11 h-11 rounded-2xl ${meta.iconBg} flex items-center justify-center flex-shrink-0">
+                <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">${meta.iconSvg}</svg>
+              </span>
+              <div class="flex-1 min-w-0">
+                <span class="inline-block px-2.5 py-0.5 rounded-full text-xs font-bold mb-1 ${meta.badge}">${escapeHtml(cat)}</span>
+                <h4 class="text-base font-bold text-slate-900 break-words">${escapeHtml(item.title)}</h4>
+                ${item.description ? `<p class="text-xs text-slate-600 mt-0.5 break-words">${escapeHtml(item.description)}</p>` : ''}
+                <p class="text-xs text-slate-400 mt-1 truncate">${escapeHtml(domain)}</p>
+              </div>
+            </div>
+            <div class="flex items-center justify-between gap-2 pt-2 border-t border-slate-100">
+              <a href="${escapeHtml(item.url)}" target="_blank" rel="noopener noreferrer" class="text-teal-700 font-bold text-sm hover:underline">ทดสอบเปิดลิงก์</a>
+              <div class="flex items-center gap-2">
+                <button type="button" onclick="openHealthModal('${item.id}')" class="bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 px-3.5 py-1.5 rounded-xl text-xs font-bold">แก้ไข</button>
+                <button type="button" onclick="deleteHealthLink('${item.id}')" class="bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 px-3.5 py-1.5 rounded-xl text-xs font-bold">ลบ</button>
+              </div>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function renderAdminPatientsList() {
+      const listEl = document.getElementById('adminPatientsList');
+      if (!listEl) return;
+
+      const q = (document.getElementById('adminPatientSearch')?.value || '').trim().toLowerCase();
+      const filtered = adminPatientsData.filter(p => {
+        if (!q) return true;
+        return String(p.name || '').toLowerCase().includes(q) ||
+               String(p.disease || '').toLowerCase().includes(q);
+      });
+
+      if (filtered.length === 0) {
+        listEl.innerHTML = `
+          <div class="bg-white rounded-3xl p-8 text-center border border-slate-200 text-slate-500">
+            <p class="text-base font-bold">ไม่พบข้อมูลผู้ป่วย</p>
+          </div>
+        `;
+        return;
+      }
+
+      listEl.innerHTML = filtered.map(p => {
+        let badgeClass = 'bg-slate-100 text-slate-600';
+        if (p.latestStatus === 'ความดันสูง') badgeClass = 'bg-rose-100 text-rose-800';
+        else if (p.latestStatus === 'สูงเล็กน้อย') badgeClass = 'bg-amber-100 text-amber-900';
+        else if (p.latestStatus === 'ปกติ') badgeClass = 'bg-emerald-100 text-emerald-800';
+
+        return `
+          <div class="bg-white rounded-3xl p-4 shadow-sm border border-slate-200 space-y-2">
+            <div class="flex items-start justify-between gap-2">
+              <div class="min-w-0">
+                <h4 class="text-base font-bold text-slate-900 truncate">${escapeHtml(p.name)}</h4>
+                <p class="text-xs text-slate-500">${escapeHtml(p.gender)} • อายุ ${escapeHtml(p.age)} ปี • ${escapeHtml(p.disease)}</p>
+              </div>
+              <span class="flex-shrink-0 px-2.5 py-1 rounded-full text-xs font-bold ${badgeClass}">${escapeHtml(p.latestStatus)}</span>
+            </div>
+            <div class="bg-slate-50 rounded-2xl p-3 flex items-center justify-between text-xs border border-slate-100">
+              <div>
+                <p class="text-slate-500">ค่าความดันล่าสุด</p>
+                <p class="text-sm font-bold text-teal-900 mt-0.5">${escapeHtml(p.latestBp)}</p>
+              </div>
+              <div class="text-right">
+                <p class="text-slate-500">บันทึกแล้ว ${p.bpCount} ครั้ง</p>
+                <p class="text-slate-400 mt-0.5">${escapeHtml(p.latestDate)}</p>
+              </div>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function handleSaveAdminSettings(e) {
+      e.preventDefault();
+      if (!isAdminLoggedIn) return;
+
+      const ocrKey = document.getElementById('adminOcrKeyInput').value.trim();
+      const newPasscode = document.getElementById('adminNewPasscode').value.trim();
+
+      if (newPasscode && newPasscode.length < 4) {
+        Swal.fire({
+          icon: 'warning',
+          title: 'รหัสผ่านสั้นเกินไป',
+          text: 'กรุณาตั้งรหัสผ่านใหม่อย่างน้อย 4 ตัวอักษรครับ',
+          confirmButtonColor: '#0d9488',
+          confirmButtonText: 'ตกลง'
+        });
+        return;
+      }
+
+      if (!ocrKey && !newPasscode) {
+        Swal.fire({
+          icon: 'info',
+          title: 'ไม่มีการเปลี่ยนแปลง',
+          text: 'กรุณากรอกข้อมูลที่ต้องการอัปเดตก่อนกดบันทึกครับ',
+          confirmButtonColor: '#0d9488',
+          confirmButtonText: 'ตกลง'
+        });
+        return;
+      }
+
+      if (typeof google !== 'undefined' && google.script && google.script.run) {
+        google.script.run
+          .withSuccessHandler((res) => {
+            if (res && res.success) {
+              if (ocrKey) serverGeminiKey = ocrKey;
+              if (newPasscode) currentAdminPasscode = newPasscode;
+              document.getElementById('adminOcrKeyInput').value = '';
+              document.getElementById('adminNewPasscode').value = '';
+              loadAdminDashboardData(false);
+              Swal.fire({
+                icon: 'success',
+                title: 'บันทึกการตั้งค่าสำเร็จ!',
+                text: 'อัปเดตการตั้งค่าระบบเรียบร้อยแล้วครับ',
+                confirmButtonColor: '#0d9488',
+                confirmButtonText: 'ตกลง'
+              });
+            } else {
+              Swal.fire({
+                icon: 'error',
+                title: 'บันทึกไม่สำเร็จ',
+                text: (res && res.error) || 'กรุณาลองใหม่อีกครั้ง',
+                confirmButtonColor: '#0d9488',
+                confirmButtonText: 'ตกลง'
+              });
+            }
+          })
+          .adminUpdateSettings(currentAdminPasscode, { ocrApiKey: ocrKey, newPasscode: newPasscode });
+      } else {
+        if (ocrKey) adminLocalSettings.ocrApiKey = ocrKey;
+        if (newPasscode) {
+          adminLocalSettings.passcode = newPasscode;
+          currentAdminPasscode = newPasscode;
+        }
+        saveLocalAdminSettings();
+        document.getElementById('adminOcrKeyInput').value = '';
+        document.getElementById('adminNewPasscode').value = '';
+        loadAdminDashboardData(false);
+        Swal.fire({
+          icon: 'success',
+          title: 'บันทึกการตั้งค่าสำเร็จ!',
+          text: 'อัปเดตการตั้งค่าระบบเรียบร้อยแล้วครับ',
+          confirmButtonColor: '#0d9488',
+          confirmButtonText: 'ตกลง'
+        });
+      }
+    }
+
+    // =========================================================================
+    // 11. ฟังก์ชันช่วยเหลือด้านวันที่ เวลา เกณฑ์ความดัน และความปลอดภัย (Utilities)
+    // =========================================================================
+    function getBpStatusInfo(sys, dia) {
+      const s = Number(sys) || 0;
+      const d = Number(dia) || 0;
+      if (s >= 140 || d >= 90) {
+        return {
+          label: 'ความดันสูง',
+          barClass: 'bg-rose-500',
+          badgeClass: 'bg-rose-100 text-rose-800 border border-rose-200',
+          bgSoftClass: 'bg-rose-50 border-rose-200',
+          textClass: 'text-rose-900',
+          advice: 'ค่าความดันอยู่ในเกณฑ์สูง ควรนั่งพัก 10-15 นาทีแล้ววัดซ้ำ หากมีอาการปวดศีรษะ แน่นหน้าอก หรือยังสูงต่อเนื่องควรพบแพทย์ครับ'
+        };
+      }
+      if (s >= 130 || d >= 85) {
+        return {
+          label: 'สูงเล็กน้อย',
+          barClass: 'bg-amber-400',
+          badgeClass: 'bg-amber-100 text-amber-900 border border-amber-300',
+          bgSoftClass: 'bg-amber-50 border-amber-200',
+          textClass: 'text-amber-950',
+          advice: 'ค่าความดันสูงกว่าปกติเล็กน้อย แนะนำให้รับประทานยาตามแพทย์สั่งสม่ำเสมอ ลดอาหารเค็ม และติดตามวัดความดันต่อเนื่องครับ'
+        };
+      }
+      return {
+        label: 'ปกติ',
+        barClass: 'bg-emerald-500',
+        badgeClass: 'bg-emerald-100 text-emerald-800 border border-emerald-200',
+        bgSoftClass: 'bg-emerald-50 border-emerald-200',
+        textClass: 'text-emerald-900',
+        advice: 'ค่าความดันอยู่ในเกณฑ์ปกติ ดีเยี่ยมครับ! รักษาสุขภาพ ทานยาตามนัด และวัดความดันสม่ำเสมอนะครับ'
+      };
+    }
+
+    function generateUniqueId(prefix = 'ID') {
+      return `${prefix}_${Date.now()}_${Math.random().toString(36).substring(2, 8)}`;
+    }
+
+    function getTodayDateStr() {
+      const d = new Date();
+      const year = d.getFullYear();
+      const month = String(d.getMonth() + 1).padStart(2, '0');
+      const day = String(d.getDate()).padStart(2, '0');
+      return `${year}-${month}-${day}`;
+    }
+
+    function getCurrentTimeStr() {
+      const d = new Date();
+      return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+    }
+
+    function formatThaiDate(dateStr) {
+      if (!dateStr) return '-';
+      const months = ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'];
+      const parts = dateStr.split('-');
+      if (parts.length !== 3) return dateStr;
+      const y = parseInt(parts[0], 10) + 543;
+      const m = months[parseInt(parts[1], 10) - 1] || '';
+      const d = parseInt(parts[2], 10);
+      return `${d} ${m} ${y}`;
+    }
+
+    function formatThaiDateShort(dateStr) {
+      if (!dateStr) return '-';
+      const months = ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'];
+      const parts = dateStr.split('-');
+      if (parts.length !== 3) return dateStr;
+      const y = (parseInt(parts[0], 10) + 543) % 100;
+      const m = months[parseInt(parts[1], 10) - 1] || '';
+      const d = parseInt(parts[2], 10);
+      return `${d} ${m} ${y}`;
+    }
+
+    function formatThaiDateMini(dateStr) {
+      if (!dateStr) return '';
+      const parts = dateStr.split('-');
+      if (parts.length !== 3) return dateStr;
+      return `${parseInt(parts[2], 10)}/${parseInt(parts[1], 10)}`;
+    }
+
+    function getNextUpcomingAppointment() {
+      const todayStr = getTodayDateStr();
+      const upcoming = appState.appointments
+        .filter(a => a.date >= todayStr)
+        .sort((a, b) => `${a.date}T${a.time}`.localeCompare(`${b.date}T${b.time}`));
+      return upcoming[0] || null;
+    }
+
+    function escapeHtml(str) {
+      return String(str || '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+  </script>
+</body>
+</html>
